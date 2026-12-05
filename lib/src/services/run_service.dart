@@ -119,6 +119,18 @@ class RunService {
       launchProviderJaspr,
       initialConfigs,
     );
+    await statusBarService.setVisible(initialConfigs.isNotEmpty);
+
+    context.workspace.onDidChangeFiles((event) {
+      if (event.isOverflow || event.changes.any(_mayChangeProjects)) {
+        unawaited(_refreshProjects());
+      }
+    });
+    context.workspace.onDidSaveTextDocument((uri) {
+      if (path.basename(uri) == 'pubspec.yaml') {
+        unawaited(_refreshProjects());
+      }
+    });
 
     context.toolbar.onTap((id, position) {
       switch (id) {
@@ -135,14 +147,7 @@ class RunService {
   Future<List<LumideLaunchConfiguration>> _currentLaunchConfigurations() async {
     final projects = await projectService.findAllJasprProjects();
     if (projects.isEmpty) {
-      return [
-        const LumideLaunchConfiguration(
-          id: launchConfigCurrent,
-          label: 'Jaspr',
-          kinds: [LumideLaunchKind.run, LumideLaunchKind.debug],
-          arguments: {'canLaunch': true},
-        ),
-      ];
+      return const [];
     }
 
     return [
@@ -176,6 +181,51 @@ class RunService {
   Future<void> refreshLaunchConfigurations() async {
     final configs = await _currentLaunchConfigurations();
     await context.launch.updateConfigurations(launchProviderJaspr, configs);
+    await statusBarService.setVisible(configs.isNotEmpty);
+  }
+
+  Future<void>? _refreshing;
+  bool _refreshAgain = false;
+
+  /// Finds the workspace's Jaspr projects again after pubspec files
+  /// changed. Changes arriving during a refresh lead to one more.
+  Future<void> _refreshProjects() async {
+    if (_refreshing != null) {
+      _refreshAgain = true;
+      return;
+    }
+
+    final refresh = _refreshProjectsNow();
+    _refreshing = refresh;
+    await refresh;
+  }
+
+  Future<void> _refreshProjectsNow() async {
+    try {
+      do {
+        _refreshAgain = false;
+        projectService.clearCaches();
+        await refreshLaunchConfigurations();
+      } while (_refreshAgain);
+    } catch (e, st) {
+      logService.error('Failed to refresh Jaspr projects', e, st);
+    } finally {
+      _refreshing = null;
+    }
+  }
+
+  /// Whether [change] may add or remove a project: a pubspec, or a folder
+  /// that may hold one being deleted or moved.
+  static bool _mayChangeProjects(LumideFileChange change) {
+    final paths = [change.uri, ?change.oldUri];
+    if (paths.any((uri) => path.basename(uri) == 'pubspec.yaml')) {
+      return true;
+    }
+
+    final movesFolder = path.extension(change.uri).isEmpty;
+    return movesFolder &&
+        (change.type == LumideFileChangeType.deleted ||
+            change.type == LumideFileChangeType.renamed);
   }
 
   Future<List<LumideLaunchConfiguration>> _resolveLaunchConfigurations(

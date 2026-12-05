@@ -9,63 +9,73 @@ class StatusBarService {
 
   StatusBarService(this.context);
 
-  Future<void> init() async {
+  /// Whether the status item is shown: only while the workspace has a
+  /// Jaspr project. Updates made while it is hidden show once it appears.
+  bool _isVisible = false;
+  String _text = 'Jaspr';
+  String _tooltip = 'Jaspr Tools';
+
+  Future<void> init() async {}
+
+  /// Shows the status item when [visible], and removes it otherwise.
+  Future<void> setVisible(bool visible) async {
+    if (visible == _isVisible) {
+      return;
+    }
+
+    _isVisible = visible;
+    if (!visible) {
+      await context.statusBar.disposeItem(_statusItemId);
+      await _hideStopItem();
+      return;
+    }
+
     await context.statusBar.createItem(
       id: _statusItemId,
-      text: 'Jaspr',
+      text: _text,
       alignment: 'left',
       priority: 20,
-      tooltip: 'Jaspr Tools',
+      tooltip: _tooltip,
+      command: cmdJasprTools,
+    );
+  }
+
+  Future<void> _update(String text, String tooltip) async {
+    _text = text;
+    _tooltip = tooltip;
+    if (!_isVisible) {
+      return;
+    }
+
+    await context.statusBar.updateItem(
+      _statusItemId,
+      text: text,
+      tooltip: tooltip,
       command: cmdJasprTools,
     );
   }
 
   Future<void> updateVersion(String version) async {
-    await context.statusBar.updateItem(
-      _statusItemId,
-      text: 'Jaspr $version',
-      tooltip: 'Jaspr CLI $version',
-      command: cmdJasprTools,
-    );
+    await _update('Jaspr $version', 'Jaspr CLI $version');
   }
 
   Future<void> setStarting() async {
-    await context.statusBar.updateItem(
-      _statusItemId,
-      text: 'Starting Jaspr...',
-      tooltip: 'Starting Jaspr daemon',
-      command: cmdJasprTools,
-    );
+    await _update('Starting Jaspr...', 'Starting Jaspr daemon');
     await _ensureStopItem();
   }
 
   Future<void> setRunning() async {
-    await context.statusBar.updateItem(
-      _statusItemId,
-      text: 'Jaspr is running',
-      tooltip: 'Jaspr daemon is running',
-      command: cmdJasprTools,
-    );
+    await _update('Jaspr is running', 'Jaspr daemon is running');
     await _ensureStopItem();
   }
 
   Future<void> setFailed() async {
-    await context.statusBar.updateItem(
-      _statusItemId,
-      text: 'Jaspr failed',
-      tooltip: 'Jaspr failed to start',
-      command: cmdJasprTools,
-    );
+    await _update('Jaspr failed', 'Jaspr failed to start');
     await _hideStopItem();
   }
 
   Future<void> setStopped() async {
-    await context.statusBar.updateItem(
-      _statusItemId,
-      text: 'Jaspr',
-      tooltip: 'Jaspr Tools',
-      command: cmdJasprTools,
-    );
+    await _update('Jaspr', 'Jaspr Tools');
     await _hideStopItem();
   }
 
@@ -97,7 +107,10 @@ class StatusBarService {
   }
 
   Future<void> dispose() async {
-    await context.statusBar.disposeItem(_statusItemId);
+    if (_isVisible) {
+      _isVisible = false;
+      await context.statusBar.disposeItem(_statusItemId);
+    }
     try {
       await context.statusBar.disposeItem(_stopItemId);
     } catch (_) {}

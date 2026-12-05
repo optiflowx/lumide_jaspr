@@ -63,8 +63,6 @@ class JasprPlugin extends LumidePlugin {
 
     await _registerCommands(context);
     await _registerMenuActions(context);
-
-    await context.window.showMessage('Jaspr plugin ready');
   }
 
   Future<void> _registerCommands(LumideContext context) async {

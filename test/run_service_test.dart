@@ -306,4 +306,70 @@ void main() {
       });
     }
   });
+
+  group('projects', () {
+    const flutterPubspec = '''
+name: app
+dependencies:
+  flutter:
+    sdk: flutter
+''';
+
+    test('offers nothing in a workspace without a Jaspr project', () async {
+      final harness = RunHarness(
+        FakeHost(files: {'/work/pubspec.yaml': flutterPubspec}),
+      );
+      await harness.init();
+
+      expect(harness.host.launch.configurations.last, isEmpty);
+      expect(harness.host.statusBar.items, isNot(contains('jaspr.status')));
+    });
+
+    test('shows the status item in a Jaspr project', () async {
+      final harness = RunHarness();
+      await harness.init();
+
+      expect(harness.host.launch.configurations.last, isNotEmpty);
+      expect(harness.host.statusBar.items['jaspr.status'], 'Jaspr');
+    });
+
+    test('finds a project added after start', () async {
+      final host = FakeHost(files: {'/work/pubspec.yaml': flutterPubspec});
+      final harness = RunHarness(host);
+      await harness.init();
+
+      host.files['/work/site/pubspec.yaml'] = jasprPubspec;
+      host.workspace.emitFileChange(
+        LumideFileChangeEvent(
+          changes: [
+            LumideFileChange(
+              uri: Uri.file('/work/site/pubspec.yaml').toString(),
+              type: LumideFileChangeType.created,
+            ),
+          ],
+        ),
+      );
+      await harness.flush();
+
+      final ids = [
+        for (final configuration in host.launch.configurations.last)
+          configuration.id,
+      ];
+      expect(ids, contains('jaspr:/work/site'));
+      expect(host.statusBar.items, contains('jaspr.status'));
+    });
+
+    test('drops a project whose pubspec no longer uses Jaspr', () async {
+      final host = FakeHost();
+      final harness = RunHarness(host);
+      await harness.init();
+
+      host.files['/work/pubspec.yaml'] = flutterPubspec;
+      host.workspace.emitSave(Uri.file('/work/pubspec.yaml').toString());
+      await harness.flush();
+
+      expect(host.launch.configurations.last, isEmpty);
+      expect(host.statusBar.items, isNot(contains('jaspr.status')));
+    });
+  });
 }

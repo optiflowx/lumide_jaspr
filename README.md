@@ -11,7 +11,7 @@ Project management, `jaspr daemon` serve/stop, and dual Server + Client debug at
 - **Serve & Debug** — starts `jaspr daemon`, streams logs to the **Jaspr** output channel
 - **Dual debug attach** — on Debug, attaches Lumide debug sessions for Server (`server.started`) and Client (`client.debugPort`)
 - **Launch configs** — Run/Debug provider with schema; imports existing `type: jaspr` launch configurations
-- **Status bar** — running/stopped state and Stop Jaspr control
+- **Status bar** — running/stopped state and Stop Jaspr control, in workspaces with a Jaspr project
 - **Dart snippets** — Jaspr component/HTML/event prefixes in `.dart` files
 - **Import assist** — on save (or via command), add missing and remove unused managed `jaspr` / `dom` / `client` / `server` / `jaspr_router` imports (via shared `lumide_import_assist`)
 
