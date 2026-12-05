@@ -165,6 +165,9 @@ contributes:
     - id: jaspr.migrate
       title: 'Jaspr: Migrate'
       category: 'Jaspr'
+    - id: jaspr.convertHtml
+      title: 'Jaspr: Convert HTML to Jaspr'
+      category: 'Jaspr'
     - id: jaspr.tools
       title: 'Jaspr: Tools Menu'
       category: 'Jaspr'

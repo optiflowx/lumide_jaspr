@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:lumide_api/lumide_api.dart';
@@ -305,6 +306,53 @@ class JasprService {
         'new Jaspr version.',
       );
     }
+  }
+
+  /// Converts the HTML selected in the editor to Jaspr components with
+  /// `jaspr convert-html`. In a Dart file the components replace the
+  /// selection; elsewhere, such as in an HTML file, they show in Jaspr
+  /// Tools to copy.
+  Future<void> convertHtml([Map<String, dynamic>? args]) async {
+    final html = (await context.editor.getSelectedText())?.trim() ?? '';
+    if (html.isEmpty) {
+      await context.window.showMessage(
+        'Select the HTML to convert first.',
+        type: MessageType.warning,
+      );
+      return;
+    }
+    if (!await ensureCliReady()) return;
+
+    final command = await sdkManager.getJasprCommand();
+    final result = await context.shell.run(command.first, [
+      ...command.sublist(1),
+      'convert-html',
+      '--html',
+      jsonEncode(html),
+      '--json',
+    ]);
+    final converted = convertedHtmlOf(result.stdout);
+    if (result.exitCode != 0 || converted == null) {
+      final reason = CliRun(
+        exitCode: result.exitCode,
+        output: '${result.stdout}\n${result.stderr}',
+      ).failureOf('convert-html', lines: 1);
+      await context.window.showMessage(
+        'Could not convert the HTML: $reason',
+        type: MessageType.error,
+      );
+      return;
+    }
+
+    final uri = await context.editor.getActiveDocumentUri() ?? '';
+    if (path.extension(Uri.parse(uri).path) == '.dart') {
+      await context.editor.replaceSelection(converted);
+      return;
+    }
+
+    final channel = await _channel();
+    await channel.show();
+    await channel.append('$converted\n');
   }
 
   /// What `jaspr build` compiles the server of a server-mode project to;
@@ -675,3 +723,24 @@ class JasprService {
 bool migrationsFound(String output) =>
     !output.contains('No migrations available') &&
     !output.contains('No migration changes found');
+
+/// The components in the output of `jaspr convert-html --json`, which may
+/// follow other lines, such as an update notice; null when it has none.
+String? convertedHtmlOf(String output) {
+  for (final line in output.trim().split('\n').reversed) {
+    final trimmed = line.trim();
+    if (!trimmed.startsWith('{')) {
+      continue;
+    }
+
+    try {
+      if (jsonDecode(trimmed) case {'result': final String result}) {
+        return result;
+      }
+    } on FormatException {
+      // Not the result.
+    }
+  }
+
+  return null;
+}

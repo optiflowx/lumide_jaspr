@@ -467,6 +467,17 @@ class FakeEditor implements LumideEditor {
   final dirty = <String>{};
   String? activeDocumentUri;
 
+  /// The text selected in the active editor.
+  String? selectedText;
+  final replacedSelections = <String>[];
+
+  @override
+  Future<String?> getSelectedText() async => selectedText;
+
+  @override
+  Future<void> replaceSelection(String text) async =>
+      replacedSelections.add(text);
+
   @override
   Future<String?> getActiveDocumentUri() async => activeDocumentUri;
 

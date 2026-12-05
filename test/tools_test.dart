@@ -1,3 +1,6 @@
+import 'dart:convert';
+
+import 'package:lumide_api/lumide_api.dart';
 import 'package:lumide_jaspr/lumide_jaspr.dart';
 import 'package:test/test.dart';
 
@@ -173,6 +176,93 @@ jaspr:
       expect(host.shell.spawned, hasLength(1));
       expect(host.window.confirmations, isEmpty);
       expect(host.window.messages.single, 'No migrations to apply to work.');
+    });
+  });
+
+  group('Convert HTML', () {
+    const html = '<p class="lead">Hi</p>';
+    const components = "p(classes: 'lead', [.text('Hi')])";
+
+    void answerConversion(ProcessResult result) {
+      final command = [
+        '/fake/bin/jaspr',
+        'convert-html',
+        '--html',
+        jsonEncode(html),
+        '--json',
+      ];
+      host.shell.answers[command.join(' ')] = result;
+    }
+
+    setUp(() {
+      useHost(FakeHost());
+      host.editor.selectedText = html;
+      answerConversion(
+        ProcessResult(
+          exitCode: 0,
+          stdout: '${jsonEncode({'result': components})}\n',
+          stderr: '',
+        ),
+      );
+    });
+
+    test('replaces the selection in a Dart file', () async {
+      host.editor.activeDocumentUri = 'file:///work/lib/app.dart';
+
+      await service.convertHtml();
+
+      expect(host.editor.replacedSelections, [components]);
+    });
+
+    test('shows the components in Jaspr Tools for other files', () async {
+      host.editor.activeDocumentUri = 'file:///work/web/index.html';
+
+      await service.convertHtml();
+
+      expect(host.editor.replacedSelections, isEmpty);
+      final tools = host.window.channels.singleWhere(
+        (channel) => channel.name == 'Jaspr Tools',
+      );
+      expect('${tools.text}', '$components\n');
+    });
+
+    test('asks for a selection first', () async {
+      host.editor.selectedText = '  ';
+
+      await service.convertHtml();
+
+      expect(host.shell.ran, isEmpty);
+      expect(host.window.messages.single, contains('Select the HTML'));
+    });
+
+    test('says why the conversion failed', () async {
+      host.editor.activeDocumentUri = 'file:///work/lib/app.dart';
+      answerConversion(
+        const ProcessResult(
+          exitCode: 1,
+          stdout: '',
+          stderr: 'Error decoding HTML as JSON: bad\n',
+        ),
+      );
+
+      await service.convertHtml();
+
+      expect(host.editor.replacedSelections, isEmpty);
+      expect(
+        host.window.messages.single,
+        'Could not convert the HTML: Error decoding HTML as JSON: bad',
+      );
+    });
+
+    test('finds the result after other output', () {
+      expect(
+        convertedHtmlOf(
+          'Update available! 0.23.4 → 0.23.5\n'
+          '{"result":"div([])"}\n',
+        ),
+        'div([])',
+      );
+      expect(convertedHtmlOf('div([])'), isNull);
     });
   });
 
