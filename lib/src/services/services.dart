@@ -4,6 +4,7 @@ export 'package:lumide_jaspr/src/services/import_assist_service.dart';
 export 'package:lumide_jaspr/src/services/jaspr_service.dart';
 export 'package:lumide_jaspr/src/services/launch_source_resolver.dart';
 export 'package:lumide_jaspr/src/services/log_service.dart';
+export 'package:lumide_jaspr/src/services/output_writer.dart';
 export 'package:lumide_jaspr/src/services/project_service.dart';
 export 'package:lumide_jaspr/src/services/run_service.dart';
 export 'package:lumide_jaspr/src/services/sdk_manager.dart';

@@ -15,6 +15,10 @@ class JasprDaemonEvent {
   final String name;
   final Map<String, dynamic> params;
 
+  /// The name given to replies to requests sent to the daemon, such as
+  /// `daemon.shutdown`. Their params are the whole reply.
+  static const String response = 'daemon.response';
+
   factory JasprDaemonEvent.log(String message) {
     return JasprDaemonEvent(
       name: 'daemon.log',
@@ -39,6 +43,12 @@ JasprDaemonEvent? parseDaemonLine(String line) {
         if (first is Map) {
           final map = Map<String, dynamic>.from(first);
           final eventName = map['event']?.toString();
+          if (eventName == null && map.containsKey('id')) {
+            return JasprDaemonEvent(
+              name: JasprDaemonEvent.response,
+              params: map,
+            );
+          }
           if (eventName != null && eventName.isNotEmpty) {
             final params = map['params'];
             return JasprDaemonEvent(

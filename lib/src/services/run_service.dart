@@ -6,6 +6,7 @@ import 'package:lumide_jaspr/src/services/debug_session_service.dart';
 import 'package:lumide_jaspr/src/services/jaspr_service.dart';
 import 'package:lumide_jaspr/src/services/launch_source_resolver.dart';
 import 'package:lumide_jaspr/src/services/log_service.dart';
+import 'package:lumide_jaspr/src/services/output_writer.dart';
 import 'package:lumide_jaspr/src/services/project_service.dart';
 import 'package:lumide_jaspr/src/services/serve_daemon_service.dart';
 import 'package:lumide_jaspr/src/services/status_bar_service.dart';
@@ -34,6 +35,7 @@ class RunService {
 
   LumideOutputChannel? _channel;
   LumideOutputChannel? get channel => _channel;
+  OutputWriter? _output;
 
   bool _isRunning = false;
   bool get isRunning => _isRunning;
@@ -49,10 +51,12 @@ class RunService {
         await context.workspace.getConfiguration(confLogEntryLimit) as int? ??
         defaultLogEntryLimit;
 
-    _channel = await context.window.createOutputChannel(
+    final channel = await context.window.createOutputChannel(
       channelJaspr,
       maxEntries: logLimit,
     );
+    _channel = channel;
+    _output = OutputWriter(channel);
 
     debugSessionService.setOutputChannelId(_channel?.id);
     await debugSessionService.init(outputChannelId: _channel?.id);
@@ -300,9 +304,10 @@ class RunService {
     _runId = DateTime.now().millisecondsSinceEpoch;
     _isRunning = true;
 
+    await _output?.close();
     await _channel?.clear();
     await _channel?.show();
-    await _channel?.appendLine(
+    _writeLine(
       'Starting Jaspr ${_launchMode == _JasprLaunchMode.debug ? 'debug' : 'serve'} in $cwd',
     );
 
@@ -323,7 +328,7 @@ class RunService {
       );
     } catch (e, st) {
       logService.error('Failed to start jaspr daemon', e, st);
-      await _channel?.appendLine('Failed to start: $e');
+      _writeLine('Failed to start: $e');
       await statusBarService.setFailed();
       _isRunning = false;
       await context.launch.didEnd(event);
@@ -339,7 +344,15 @@ class RunService {
       case 'daemon.log':
         final message = event.params['message']?.toString() ?? '';
         final cleaned = message.replaceAll(r'\033', '\x1b');
-        await _channel?.appendLine(cleaned);
+        _writeLine(cleaned);
+      case 'server.log':
+        // Server errors also arrive as a formatted daemon.log.
+        final level = event.params['level']?.toString();
+        if (level != 'error' && level != 'critical') {
+          _writeLine(event.params['message']?.toString() ?? '');
+        }
+      case 'client.log' || 'app.log':
+        _writeLine(event.params['log']?.toString() ?? '');
       case 'server.started':
         await statusBarService.setRunning();
         await _maybeRegisterToolbar();
@@ -372,9 +385,20 @@ class RunService {
         if (appId != null) {
           await debugSessionService.endSessionByAppId(appId);
         }
+      case 'daemon.connected' ||
+          'client.start' ||
+          'client.progress' ||
+          'app.started' ||
+          'app.progress' ||
+          JasprDaemonEvent.response:
+        break;
       default:
         logService.info('Unhandled daemon event: ${event.name}');
     }
+  }
+
+  void _writeLine(String line) {
+    _output?.add('$line\n');
   }
 
   Future<void> _handleDaemonExit(int? code) async {
@@ -382,7 +406,7 @@ class RunService {
     await _unregisterToolbar();
 
     if (_isRunning) {
-      await _channel?.appendLine(
+      _writeLine(
         code == 0 || code == null
             ? 'Jaspr Serve exited successfully.'
             : 'Jaspr Serve exited with code $code.',
@@ -429,7 +453,7 @@ class RunService {
       if (!accepted) return;
     }
 
-    await _channel?.appendLine('Stopping Jaspr...');
+    _writeLine('Stopping Jaspr...');
     await debugSessionService.endAll(statusMessage: 'Stopped');
     await daemonService.shutdown();
 
@@ -466,6 +490,8 @@ class RunService {
   Future<void> dispose() async {
     await debugSessionService.dispose();
     await daemonService.dispose();
+    await _output?.close();
+    _output = null;
     await _channel?.dispose();
     _channel = null;
   }
