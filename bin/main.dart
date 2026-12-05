@@ -13,6 +13,8 @@ void main() => runZonedGuarded(
       stderr.writeln('[ERROR] Uncaught: $error\n$stackTrace'),
 );
 
+typedef _CommandAction = Future<void> Function([Map<String, dynamic>? args]);
+
 class JasprPlugin extends LumidePlugin {
   late LogService logService;
   late StatusBarService statusBarService;
@@ -80,111 +82,39 @@ class JasprPlugin extends LumidePlugin {
   }
 
   Future<void> _registerCommands(LumideContext context) async {
+    final actions = <String, _CommandAction>{
+      cmdJasprDoctor: ([args]) => jasprService.doctor(),
+      cmdJasprClean: ([args]) => jasprService.clean(),
+      cmdJasprCreate: ([args]) => jasprService.create(),
+      cmdJasprServe: ([args]) => runService.serve(),
+      cmdJasprDebug: ([args]) => runService.debug(),
+      cmdJasprStop: ([args]) => runService.stop(),
+      cmdJasprTools: jasprService.showToolsMenu,
+      cmdJasprCleanForContext: ([args]) => jasprService.cleanForContext(args),
+      cmdJasprDoctorForContext: ([args]) =>
+          jasprService.doctorForContext(args),
+      cmdJasprCreateForContext: ([args]) =>
+          jasprService.createForContext(args),
+      cmdJasprEnsureImports: ([args]) =>
+          importAssistService.ensureImportsForActiveDocument(),
+    };
+
     await Future.wait([
-      context.commands.registerCommand(
-        id: cmdJasprDoctor,
-        title: 'Jaspr: Doctor',
-        callback: _guard(
-          context,
-          'Jaspr: Doctor',
-          ([args]) => jasprService.doctor(),
+      for (final MapEntry(key: id, value: action) in actions.entries)
+        context.commands.registerCommand(
+          id: id,
+          title: commandTitle(id),
+          callback: _guard(context, commandTitle(id), action),
         ),
-      ),
-      context.commands.registerCommand(
-        id: cmdJasprClean,
-        title: 'Jaspr: Clean',
-        callback: _guard(
-          context,
-          'Jaspr: Clean',
-          ([args]) => jasprService.clean(),
-        ),
-      ),
-      context.commands.registerCommand(
-        id: cmdJasprCreate,
-        title: 'Jaspr: New Project',
-        callback: _guard(
-          context,
-          'Jaspr: New Project',
-          ([args]) => jasprService.create(),
-        ),
-      ),
-      context.commands.registerCommand(
-        id: cmdJasprServe,
-        title: 'Jaspr: Serve',
-        callback: _guard(
-          context,
-          'Jaspr: Serve',
-          ([args]) => runService.serve(),
-        ),
-      ),
-      context.commands.registerCommand(
-        id: cmdJasprDebug,
-        title: 'Jaspr: Debug',
-        callback: _guard(
-          context,
-          'Jaspr: Debug',
-          ([args]) => runService.debug(),
-        ),
-      ),
-      context.commands.registerCommand(
-        id: cmdJasprStop,
-        title: 'Jaspr: Stop',
-        callback: _guard(context, 'Jaspr: Stop', ([args]) => runService.stop()),
-      ),
-      context.commands.registerCommand(
-        id: cmdJasprTools,
-        title: 'Jaspr: Tools Menu',
-        callback: _guard(
-          context,
-          'Jaspr: Tools Menu',
-          ([args]) => jasprService.showToolsMenu(args),
-        ),
-      ),
-      context.commands.registerCommand(
-        id: cmdJasprCleanForContext,
-        title: 'Jaspr: Clean Here',
-        callback: _guard(
-          context,
-          'Jaspr: Clean Here',
-          ([args]) => jasprService.cleanForContext(args),
-        ),
-      ),
-      context.commands.registerCommand(
-        id: cmdJasprDoctorForContext,
-        title: 'Jaspr: Doctor Here',
-        callback: _guard(
-          context,
-          'Jaspr: Doctor Here',
-          ([args]) => jasprService.doctorForContext(args),
-        ),
-      ),
-      context.commands.registerCommand(
-        id: cmdJasprCreateForContext,
-        title: 'Jaspr: New Project Here',
-        callback: _guard(
-          context,
-          'Jaspr: New Project Here',
-          ([args]) => jasprService.createForContext(args),
-        ),
-      ),
-      context.commands.registerCommand(
-        id: cmdJasprEnsureImports,
-        title: 'Jaspr: Ensure Imports',
-        callback: _guard(
-          context,
-          'Jaspr: Ensure Imports',
-          ([args]) => importAssistService.ensureImportsForActiveDocument(),
-        ),
-      ),
     ]);
   }
 
   /// Runs a command's [action], showing its failure, such as a workspace
   /// without a project, instead of throwing it at Lumide.
-  Future<void> Function([Map<String, dynamic>? args]) _guard(
+  _CommandAction _guard(
     LumideContext context,
     String title,
-    Future<void> Function([Map<String, dynamic>? args]) action,
+    _CommandAction action,
   ) {
     return ([args]) async {
       try {

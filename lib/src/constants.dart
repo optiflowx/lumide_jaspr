@@ -11,6 +11,24 @@ const String cmdJasprDoctorForContext = 'jaspr.context.doctor';
 const String cmdJasprCreateForContext = 'jaspr.context.create';
 const String cmdJasprEnsureImports = 'jaspr.ensureImports';
 
+/// Every command's title, as `plugin.yaml` lists it.
+const Map<String, String> jasprCommandTitles = {
+  cmdJasprDoctor: 'Jaspr: Doctor',
+  cmdJasprClean: 'Jaspr: Clean',
+  cmdJasprCreate: 'Jaspr: New Project',
+  cmdJasprServe: 'Jaspr: Serve',
+  cmdJasprStop: 'Jaspr: Stop',
+  cmdJasprDebug: 'Jaspr: Debug',
+  cmdJasprTools: 'Jaspr: Tools Menu',
+  cmdJasprEnsureImports: 'Jaspr: Ensure Imports',
+  cmdJasprCleanForContext: 'Jaspr: Clean Here',
+  cmdJasprDoctorForContext: 'Jaspr: Doctor Here',
+  cmdJasprCreateForContext: 'Jaspr: New Project Here',
+};
+
+/// The title of command [id].
+String commandTitle(String id) => jasprCommandTitles[id] ?? id;
+
 const String launchProviderJaspr = 'jaspr';
 const String launchConfigCurrent = 'current';
 
