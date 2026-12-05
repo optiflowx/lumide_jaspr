@@ -1,8 +1,10 @@
 import 'dart:async';
 import 'dart:convert';
 
+import 'package:lumide_jaspr/src/constants.dart';
 import 'package:lumide_jaspr/src/services/line_buffer.dart';
 import 'package:lumide_jaspr/src/services/log_service.dart';
+import 'package:lumide_jaspr/src/services/plugin_files.dart';
 import 'package:lumide_jaspr/src/services/process_hub.dart';
 import 'package:lumide_jaspr/src/services/sdk_manager.dart';
 
@@ -75,6 +77,9 @@ typedef JasprDaemonEventHandler = Future<void> Function(JasprDaemonEvent event);
 /// permissions apply. Stopping asks the daemon to shut down, which ends its
 /// server, build_runner and Chrome, and only then ends the whole process
 /// tree, so nothing is left holding the ports.
+///
+/// It runs under `bin/supervise.dart`, which stops it when Lumide goes away
+/// without deactivating the plugin, such as when it crashes.
 class ServeDaemonService {
   ServeDaemonService({
     required this.sdkManager,
@@ -82,7 +87,10 @@ class ServeDaemonService {
     required this.processHub,
     this.escalateAfter = const Duration(seconds: 2),
     this.killTimeout = const Duration(seconds: 5),
-  });
+    Future<String?> Function()? findSupervisor,
+  }) : _findSupervisor = findSupervisor ?? _findSupervisorScript;
+
+  static Future<String?> _findSupervisorScript() => pluginFile(scriptSupervise);
 
   final SdkManager sdkManager;
   final LogService logService;
@@ -100,6 +108,9 @@ class ServeDaemonService {
   /// browser, and exit.
   static const String shutdownRequest =
       '[{"method":"daemon.shutdown","id":"shutdown"}]\n';
+
+  final Future<String?> Function() _findSupervisor;
+  Future<String?>? _supervisor;
 
   HostProcess? _process;
   bool get isRunning => _process != null;
@@ -123,9 +134,24 @@ class ServeDaemonService {
       'Starting: ${cmd.first} ${processArgs.join(' ')} (cwd: $workingDirectory)',
     );
 
+    final supervisor = await _supervisorScript();
+    final dart = switch (supervisor) {
+      null => const <String>[],
+      _ => await sdkManager.getDartCommand(),
+    };
     final process = await processHub.spawn(
-      cmd.first,
-      processArgs,
+      switch (supervisor) {
+        null => cmd.first,
+        _ => dart.first,
+      },
+      [
+        if (supervisor != null) ...[
+          ...dart.sublist(1),
+          supervisor,
+          cmd.first,
+        ],
+        ...processArgs,
+      ],
       workingDirectory: workingDirectory,
       environment: environment,
     );
@@ -148,6 +174,19 @@ class ServeDaemonService {
         _finish(process, code);
       }),
     );
+  }
+
+  /// The script the daemon runs under; null to run it directly when the
+  /// script is missing.
+  Future<String?> _supervisorScript() async {
+    final script = await (_supervisor ??= _findSupervisor());
+    if (script == null) {
+      logService.warn(
+        'Cannot find $scriptSupervise; the Jaspr daemon keeps running if '
+        'Lumide quits without stopping it.',
+      );
+    }
+    return script;
   }
 
   Future<void> _handleLine(String line) async {

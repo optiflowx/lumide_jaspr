@@ -35,4 +35,5 @@ const String iconTerminal = 'terminal';
 
 // CLI
 const String minimumJasprVersion = '0.23.0';
+const String scriptSupervise = 'bin/supervise.dart';
 const String packageNameRegexSource = r'^[a-z][a-z0-9_]*$';

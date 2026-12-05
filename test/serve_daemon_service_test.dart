@@ -30,6 +30,7 @@ void main() {
             ),
             escalateAfter: const Duration(milliseconds: 50),
             killTimeout: const Duration(milliseconds: 100),
+            findSupervisor: () async => null,
           )
           ..onEvent = (event) async {
             events.add(event);
@@ -44,6 +45,21 @@ void main() {
       ['/fake/bin/jaspr', 'daemon', '--release'],
     ]);
     expect(daemon.isRunning, isTrue);
+  });
+
+  test('runs the daemon under the supervisor when it is found', () async {
+    daemon = ServeDaemonService(
+      sdkManager: SdkManager(host),
+      logService: LogService((_) {}),
+      processHub: ProcessHub(host.shell),
+      findSupervisor: () async => '/plugin/bin/supervise.dart',
+    );
+
+    await daemon.start(workingDirectory: '/work');
+
+    expect(host.shell.spawned, [
+      ['dart', '/plugin/bin/supervise.dart', '/fake/bin/jaspr', 'daemon'],
+    ]);
   });
 
   test('splits output chunks into daemon events', () async {
