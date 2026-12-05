@@ -5,41 +5,56 @@ import 'package:lumide_api/lumide_api.dart';
 class SdkManager {
   final LumideContext context;
 
-  SdkManager(this.context);
+  SdkManager(
+    this.context, {
+    this.missingRecheck = const Duration(seconds: 30),
+  });
+
+  /// How long a command that was not found is remembered before looking
+  /// again, so installing it takes effect without restarting Lumide.
+  final Duration missingRecheck;
 
   List<String>? _resolvedJasprCommand;
   List<String>? _resolvedDartCommand;
+  DateTime? _jasprMissingSince;
+  DateTime? _dartMissingSince;
 
   /// Resolves the `jaspr` CLI to an absolute command list.
   Future<List<String>> getJasprCommand() async {
-    if (_resolvedJasprCommand != null) {
-      return _resolvedJasprCommand!;
+    if (_resolvedJasprCommand case final command?
+        when !_isStale(_jasprMissingSince)) {
+      return command;
     }
 
     final resolved = await _resolveViaShell('jaspr');
-    if (resolved != null) {
-      _resolvedJasprCommand = [resolved];
-      return _resolvedJasprCommand!;
-    }
-
-    _resolvedJasprCommand = ['jaspr'];
-    return _resolvedJasprCommand!;
+    _jasprMissingSince = switch (resolved) {
+      null => DateTime.now(),
+      _ => null,
+    };
+    final command = [resolved ?? 'jaspr'];
+    _resolvedJasprCommand = command;
+    return command;
   }
 
   Future<List<String>> getDartCommand() async {
-    if (_resolvedDartCommand != null) {
-      return _resolvedDartCommand!;
+    if (_resolvedDartCommand case final command?
+        when !_isStale(_dartMissingSince)) {
+      return command;
     }
 
     final resolved = await _resolveViaShell('dart');
-    if (resolved != null) {
-      _resolvedDartCommand = [resolved];
-      return _resolvedDartCommand!;
-    }
-
-    _resolvedDartCommand = ['dart'];
-    return _resolvedDartCommand!;
+    _dartMissingSince = switch (resolved) {
+      null => DateTime.now(),
+      _ => null,
+    };
+    final command = [resolved ?? 'dart'];
+    _resolvedDartCommand = command;
+    return command;
   }
+
+  bool _isStale(DateTime? missingSince) =>
+      missingSince != null &&
+      DateTime.now().difference(missingSince) >= missingRecheck;
 
   Future<String?> _resolveViaShell(String command) async {
     try {
@@ -76,6 +91,8 @@ class SdkManager {
   void clearCache() {
     _resolvedJasprCommand = null;
     _resolvedDartCommand = null;
+    _jasprMissingSince = null;
+    _dartMissingSince = null;
   }
 
   /// Returns the installed jaspr CLI version string, or null if missing.

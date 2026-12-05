@@ -67,7 +67,9 @@ class RunService {
     debugSessionService.onStopRequested = () => stop(confirm: false);
 
     daemonService.onEvent = _handleDaemonEvent;
-    daemonService.onExit = _handleDaemonExit;
+    daemonService.onExit = (code) {
+      _guard('handle the daemon exit', () => _handleDaemonExit(code));
+    };
 
     context.launch.onResolveConfigurations(_resolveLaunchConfigurations);
     context.launch.onResolveConfiguration(_resolveSourceConfiguration);
@@ -135,13 +137,23 @@ class RunService {
     context.toolbar.onTap((id, position) {
       switch (id) {
         case cmdJasprServe:
-          unawaited(serve());
+          _guard('serve', serve);
         case cmdJasprDebug:
-          unawaited(debug());
+          _guard('debug', debug);
         case cmdJasprStop:
-          unawaited(stop());
+          _guard('stop', stop);
       }
     });
+  }
+
+  /// Runs [action] without awaiting it, logging its failure instead of
+  /// letting it end the plugin.
+  void _guard(String what, Future<void> Function() action) {
+    unawaited(
+      Future.sync(action).catchError((Object e, StackTrace st) {
+        logService.error('Failed to $what', e, st);
+      }),
+    );
   }
 
   Future<List<LumideLaunchConfiguration>> _currentLaunchConfigurations() async {
@@ -261,11 +273,19 @@ class RunService {
   Future<void> _handleLaunchRequest(LumideLaunchRequest request) async {
     final kind = request.kind;
     final debugMode = kind == LumideLaunchKind.debug;
-    await _start(
-      mode: debugMode ? _JasprLaunchMode.debug : _JasprLaunchMode.run,
-      configuration: request.configuration,
-      launchKind: kind,
-    );
+    try {
+      await _start(
+        mode: debugMode ? _JasprLaunchMode.debug : _JasprLaunchMode.run,
+        configuration: request.configuration,
+        launchKind: kind,
+      );
+    } catch (e, st) {
+      logService.error('Failed to launch Jaspr', e, st);
+      await context.window.showMessage(
+        'Failed to start Jaspr: $e',
+        type: MessageType.error,
+      );
+    }
   }
 
   Future<void> serve() async {

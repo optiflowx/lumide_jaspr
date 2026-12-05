@@ -246,6 +246,9 @@ class FakeLaunch implements LumideLaunch {
   final ended = <LumideLaunchEvent>[];
   final configurations = <List<LumideLaunchConfiguration>>[];
   final providers = <String>[];
+
+  /// When set, reporting the end of a launch fails with it.
+  Object? didEndError;
   Future<void> Function(LumideLaunchRequest request)? launchHandler;
   Future<LumideLaunchConfiguration?> Function(
     LumideLaunchConfigureRequest request,
@@ -268,7 +271,12 @@ class FakeLaunch implements LumideLaunch {
   Future<void> didStart(LumideLaunchEvent event) async => started.add(event);
 
   @override
-  Future<void> didEnd(LumideLaunchEvent event) async => ended.add(event);
+  Future<void> didEnd(LumideLaunchEvent event) async {
+    if (didEndError case final error?) {
+      throw error;
+    }
+    ended.add(event);
+  }
 
   @override
   Future<void> updateConfigurations(
@@ -360,6 +368,10 @@ class FakeFileSystem implements LumideFileSystem {
   @override
   Future<bool> exists(String path) async =>
       _host.files.containsKey(path) ||
+      _host.files.keys.any((file) => file.startsWith('$path/'));
+
+  @override
+  Future<bool> isDirectory(String path) async =>
       _host.files.keys.any((file) => file.startsWith('$path/'));
 
   @override

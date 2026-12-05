@@ -214,7 +214,14 @@ class DebugSessionService {
       await service.streamListen(EventStreams.kLogging);
 
       runtime.debugSub = service.onDebugEvent.listen((event) {
-        unawaited(_handleVmDebugEvent(runtime, event));
+        unawaited(
+          _handleVmDebugEvent(runtime, event).catchError((
+            Object e,
+            StackTrace st,
+          ) {
+            logService.error('Failed to handle VM event ${event.kind}', e, st);
+          }),
+        );
       });
       runtime.loggingSub = service.onLoggingEvent.listen((event) {
         final record = event.logRecord;

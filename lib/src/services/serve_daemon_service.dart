@@ -189,13 +189,21 @@ class ServeDaemonService {
     return script;
   }
 
-  Future<void> _handleLine(String line) async {
+  /// Hands the event on [line] to [onEvent]. Events are not awaited one
+  /// after the other, so a debugger attaching does not hold up output, and
+  /// a failing handler is logged rather than ending the plugin.
+  void _handleLine(String line) {
     final event = parseDaemonLine(line);
-    if (event == null) return;
     final handler = onEvent;
-    if (handler != null) {
-      await handler(event);
+    if (event == null || handler == null) {
+      return;
     }
+
+    unawaited(
+      Future.sync(() => handler(event)).catchError((Object e, StackTrace st) {
+        logService.error('Failed to handle daemon event ${event.name}', e, st);
+      }),
+    );
   }
 
   /// Reports the end of [process], unless a newer daemon replaced it.
