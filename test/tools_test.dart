@@ -321,7 +321,8 @@ jaspr:
       await service.updateCli();
 
       expect(host.shell.spawned.single, ['/fake/bin/jaspr', 'update']);
-      expect(host.statusBar.items['jaspr.status'], 'Jaspr 0.23.6');
+      expect(host.statusBar.items['jaspr.status'], '');
+      expect(host.statusBar.tooltips['jaspr.status'], 'Jaspr CLI 0.23.6');
       expect(host.window.messages.single, 'jaspr_cli 0.23.6 is up to date.');
     });
 
@@ -364,7 +365,8 @@ jaspr:
 
       await service.checkSdk();
 
-      expect(host.statusBar.items['jaspr.status'], 'Jaspr Not Found');
+      expect(host.statusBar.items['jaspr.status'], '');
+      expect(host.statusBar.tooltips['jaspr.status'], 'Jaspr CLI not found');
     });
   });
 

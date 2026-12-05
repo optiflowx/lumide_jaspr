@@ -13,8 +13,12 @@ class StatusBarService {
   /// Whether the status item is shown: only while the workspace has a
   /// Jaspr project. Updates made while it is hidden show once it appears.
   bool _isVisible = false;
-  String _text = 'Jaspr';
+  String _text = '';
   String _tooltip = 'Jaspr Tools';
+
+  /// What the item's tooltip says while idle: the CLI's version, or why
+  /// there is none.
+  String _idleTooltip = 'Jaspr Tools';
 
   /// Lumide doesn't resolve a status item's icon against the plugin's
   /// folder, so it gets the logo's absolute path.
@@ -63,12 +67,19 @@ class StatusBarService {
   }
 
   Future<void> updateVersion(String version) async {
-    await _update('Jaspr $version', 'Jaspr CLI $version');
+    _idleTooltip = 'Jaspr CLI $version';
+    await _update('', _idleTooltip);
+  }
+
+  Future<void> setCliMissing() async {
+    _idleTooltip = 'Jaspr CLI not found';
+    await _update('', _idleTooltip);
   }
 
   /// Shows that the CLI couldn't be checked, with [message] saying why.
   Future<void> setCliFailed(String message) async {
-    await _update('Jaspr', message);
+    _idleTooltip = message;
+    await _update('', message);
   }
 
   Future<void> setStarting() async {
@@ -92,7 +103,7 @@ class StatusBarService {
   }
 
   Future<void> setStopped() async {
-    await _update('Jaspr', 'Jaspr Tools');
+    await _update('', _idleTooltip);
     await _hideStopItem();
   }
 

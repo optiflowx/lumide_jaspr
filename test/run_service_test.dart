@@ -281,7 +281,7 @@ dependencies:
       await harness.init();
 
       expect(harness.host.launch.configurations.last, isNotEmpty);
-      expect(harness.host.statusBar.items['jaspr.status'], 'Jaspr');
+      expect(harness.host.statusBar.items['jaspr.status'], '');
     });
 
     test('finds a project added after start', () async {

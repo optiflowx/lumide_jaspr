@@ -247,7 +247,7 @@ class JasprService {
         await statusBarService.updateVersion(version);
       case JasprCliMissing():
         _cliVersion = null;
-        await statusBarService.updateVersion('Not Found');
+        await statusBarService.setCliMissing();
       case JasprCliFailed(:final message):
         _cliVersion = null;
         await statusBarService.setCliFailed(message);

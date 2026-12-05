@@ -592,6 +592,7 @@ class FakeCommands implements LumideCommands {
 
 class FakeStatusBar implements LumideStatusBar {
   final items = <String, String?>{};
+  final tooltips = <String, String?>{};
   final iconPaths = <String, String?>{};
   final hidden = <String>{};
   final alignments = <String, String>{};
@@ -610,6 +611,7 @@ class FakeStatusBar implements LumideStatusBar {
     int priority = 0,
   }) async {
     items[id] = text;
+    tooltips[id] = tooltip;
     iconPaths[id] = iconPath;
     alignments[id] = alignment;
     priorities[id] = priority;
@@ -630,6 +632,7 @@ class FakeStatusBar implements LumideStatusBar {
       throw StateError('No status bar item $id');
     }
     items[id] = text;
+    tooltips[id] = tooltip;
   }
 
   @override
