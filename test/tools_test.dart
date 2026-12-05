@@ -10,7 +10,7 @@ void main() {
   late FakeHost host;
   late JasprService service;
 
-  void useHost(FakeHost fakeHost) {
+  void useHost(FakeHost fakeHost, {bool canStopRunawayProcesses = true}) {
     host = fakeHost;
     service = JasprService(
       host,
@@ -18,6 +18,7 @@ void main() {
       SdkManager(host),
       StatusBarService(host),
       LogService((_) {}),
+      canStopRunawayProcesses: canStopRunawayProcesses,
     );
     host.shell.onSpawn = (pid, command) => host.shell.emitExit(pid, 0);
   }
@@ -263,6 +264,44 @@ jaspr:
         'div([])',
       );
       expect(convertedHtmlOf('div([])'), isNull);
+    });
+  });
+
+  group('Clean', () {
+    test('stops runaway processes when chosen', () async {
+      useHost(FakeHost());
+      host.window.pick = true;
+
+      await service.clean();
+
+      expect(host.shell.spawned.single, ['/fake/bin/jaspr', 'clean', '--kill']);
+      expect(host.shell.spawnedIn.single, '/work');
+    });
+
+    test('only cleans when chosen', () async {
+      useHost(FakeHost());
+      host.window.pick = false;
+
+      await service.clean();
+
+      expect(host.shell.spawned.single, ['/fake/bin/jaspr', 'clean']);
+    });
+
+    test('cleans nothing when cancelled', () async {
+      useHost(FakeHost());
+
+      await service.clean();
+
+      expect(host.shell.spawned, isEmpty);
+    });
+
+    test('does not ask where jaspr clean cannot stop processes', () async {
+      useHost(FakeHost(), canStopRunawayProcesses: false);
+
+      await service.clean();
+
+      expect(host.window.pickedFrom, isEmpty);
+      expect(host.shell.spawned.single, ['/fake/bin/jaspr', 'clean']);
     });
   });
 

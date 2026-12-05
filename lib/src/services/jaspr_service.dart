@@ -74,6 +74,9 @@ class JasprService {
   /// Whether the process hub is this service's own, to dispose with it.
   final bool _ownsProcessHub;
 
+  /// Whether `jaspr clean --kill` exists here: on macOS and Linux only.
+  final bool canStopRunawayProcesses;
+
   LumideOutputChannel? _toolsChannel;
 
   Future<void> Function()? onServe;
@@ -87,7 +90,10 @@ class JasprService {
     this.statusBarService,
     this.logService, {
     ProcessHub? processHub,
-  }) : _ownsProcessHub = processHub == null,
+    bool? canStopRunawayProcesses,
+  }) : canStopRunawayProcesses =
+           canStopRunawayProcesses ?? (Platform.isMacOS || Platform.isLinux),
+       _ownsProcessHub = processHub == null,
        _cli = CliRunner(
          sdkManager: sdkManager,
          processHub: processHub ?? ProcessHub(context.shell),
@@ -217,7 +223,42 @@ class JasprService {
   Future<void> clean([String? projectRoot]) async {
     if (!await ensureCliReady()) return;
     final root = projectRoot ?? await projectService.getProjectRoot();
-    await _runAndShow(['clean'], root);
+    final stopRunaways = await _askToStopRunawayProcesses();
+    if (stopRunaways == null) {
+      return;
+    }
+
+    await _runAndShow(['clean', if (stopRunaways) '--kill'], root);
+  }
+
+  /// Whether Clean also stops processes left on Jaspr's dev ports, such as
+  /// a server that outlived its `jaspr serve`; null when the user cancels.
+  Future<bool?> _askToStopRunawayProcesses() async {
+    if (!canStopRunawayProcesses) {
+      return false;
+    }
+
+    final choice = await context.window.showQuickPick(
+      const [
+        QuickPickItem(
+          label: 'Clean',
+          detail: 'Delete build/jaspr and the generated files.',
+          payload: false,
+        ),
+        QuickPickItem(
+          label: 'Clean and Stop Runaway Processes',
+          detail:
+              'Also stop anything still listening on Jaspr\'s dev ports, '
+              'such as a server left running.',
+          payload: true,
+        ),
+      ],
+      placeholder: 'Jaspr: Clean',
+    );
+    return switch (choice?.payload) {
+      final bool stop => stop,
+      _ => null,
+    };
   }
 
   /// Builds a Jaspr project for release into its `build/jaspr` folder,
