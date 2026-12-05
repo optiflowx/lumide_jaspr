@@ -1,3 +1,23 @@
+## Unreleased
+
+- Add Jaspr templates to Lumide's **New Project** dialog (Lumide 0.25+)
+- Add **Jaspr: Build**, **Jaspr: Migrate**, **Jaspr: Convert HTML to Jaspr**, **Jaspr: Open in Browser** and **Jaspr: Update CLI**
+- **Jaspr: Clean** can stop runaway processes (`--kill`, macOS and Linux)
+- Restart the app when Lumide asks to reload it; show build progress in the status bar
+- Group the status bar menu, opening it where it was clicked
+- Activate for Jaspr projects in subfolders, and for New Project, Doctor and Update CLI without a project
+- Create projects without the deprecated `:auto` modes, streaming `jaspr create`'s output
+- `jtext` snippet uses `.text()`
+- Require `lumide_api` 1.14
+- Fix server debugging by connecting to the VM service over WebSocket
+- Show server, client and app logs in the Jaspr output
+- Fix launching imported configurations, concurrent launches and release runs
+- Offer Jaspr only in workspaces with a Jaspr project
+- Run the daemon through Lumide's shell and stop its whole process tree, also when Lumide quits
+- Keep the plugin running when a handler or command fails
+- Debug one target at a time, picked by `jaspr.debugTarget`
+- Make import assist safe, and turn `jaspr.autoImportOnSave` and `jaspr.removeUnusedImportsOnSave` off by default
+
 ## 0.1.6
 
 - Use shared `lumide_import_assist` library for import sync (`JasprImportPack`)
