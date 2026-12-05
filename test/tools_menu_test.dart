@@ -152,4 +152,50 @@ void main() {
     );
     expect(servedUrlOf('[BUILDER] Built with build_runner'), isNull);
   });
+
+  group('Jaspr daemon messages', () {
+    const serving23 =
+        r'\033[46m\033[30m\033[1m CLIENT  \033[22m\033[0m\033[0m Serving at http://localhost:5467';
+    const started23 =
+        r'\033[43m\033[30m\033[1m SERVER  \033[22m\033[0m\033[0m Server started.';
+    const started24 =
+        r'\033[43m\033[30m\033[1m SERVER  \033[22m\033[0m\033[0m Server started and listening on http://localhost:8080';
+    final all = [serving23, started23, started24];
+
+    test('0.24 server and static modes are running, with their address', () {
+      for (final message in [
+        started24,
+        started24.replaceAll(r'\033', '\x1b'),
+      ]) {
+        expect(announcesServing(message), isTrue);
+        expect(servedUrlOf(message), 'http://localhost:8080');
+      }
+    });
+
+    test('0.23 messages keep working', () {
+      for (final message in all.skip(0).take(2)) {
+        for (final form in [message, message.replaceAll(r'\033', '\x1b')]) {
+          expect(announcesServing(form), isTrue);
+        }
+      }
+      expect(servedUrlOf(serving23), 'http://localhost:5467');
+      expect(servedUrlOf(started23), isNull);
+    });
+
+    test('the address stops before color codes', () {
+      expect(
+        servedUrlOf(r'Serving at http://localhost:8080\033[0m'),
+        'http://localhost:8080',
+      );
+      expect(
+        servedUrlOf('Serving at http://localhost:8080\x1b[0m'),
+        'http://localhost:8080',
+      );
+    });
+
+    test('a bare Server started is not a running server', () {
+      expect(announcesServing('Server started'), isFalse);
+      expect(servedUrlOf('Server started'), isNull);
+    });
+  });
 }

@@ -617,8 +617,7 @@ class RunService {
   Future<LumideLaunchReloadResult> _handleReloadRequest(
     LumideLaunchReloadRequest request,
   ) async {
-    final configurationId =
-        _activeLaunchConfigurationId ?? launchConfigCurrent;
+    final configurationId = _activeLaunchConfigurationId ?? launchConfigCurrent;
     final runsIt =
         request.providerId == launchProviderJaspr &&
         _activeLaunchKind != null &&
@@ -826,16 +825,30 @@ class RunService {
 
 /// Whether a `daemon.log` [message] says the site is being served, the only
 /// sign of a release run of a server-mode project, which reports no VM
-/// service.
-bool announcesServing(String message) =>
-    message.contains('Serving at http') || message.contains('Server started.');
+/// service. Jaspr 0.24 says `Server started and listening on http://…`; a bare
+/// `Server started`, which the build command logs, does not count.
+bool announcesServing(String message) {
+  final plain = _withoutColors(message);
+
+  return plain.contains('Serving at http') ||
+      plain.contains('Server started.') ||
+      plain.contains('Server started and listening on http');
+}
 
 /// The address in a `daemon.log` [message] such as `Serving at
+/// http://localhost:8080` or `Server started and listening on
 /// http://localhost:8080`; null when it names none.
 String? servedUrlOf(String message) {
-  if (!message.contains('Serving at http')) {
+  final plain = _withoutColors(message);
+  final announced =
+      plain.contains('Serving at http') ||
+      plain.contains('Server started and listening on http');
+  if (!announced) {
     return null;
   }
 
-  return RegExp(r'https?://[^\s\x1b]+').firstMatch(message)?.group(0);
+  return RegExp(r'https?://[^\s\x1b\\]+').firstMatch(message)?.group(0);
 }
+
+String _withoutColors(String message) =>
+    message.replaceAll(RegExp(r'(?:\x1b|\\033)\[[0-9;]*m'), '');
