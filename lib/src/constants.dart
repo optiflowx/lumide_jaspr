@@ -13,6 +13,7 @@ const String cmdJasprEnsureImports = 'jaspr.ensureImports';
 const String cmdJasprBuild = 'jaspr.build';
 const String cmdJasprMigrate = 'jaspr.migrate';
 const String cmdJasprConvertHtml = 'jaspr.convertHtml';
+const String cmdJasprUpdate = 'jaspr.update';
 
 /// Every command's title, as `plugin.yaml` lists it.
 const Map<String, String> jasprCommandTitles = {
@@ -25,6 +26,7 @@ const Map<String, String> jasprCommandTitles = {
   cmdJasprBuild: 'Jaspr: Build',
   cmdJasprMigrate: 'Jaspr: Migrate',
   cmdJasprConvertHtml: 'Jaspr: Convert HTML to Jaspr',
+  cmdJasprUpdate: 'Jaspr: Update CLI',
   cmdJasprTools: 'Jaspr: Tools Menu',
   cmdJasprEnsureImports: 'Jaspr: Ensure Imports',
   cmdJasprCleanForContext: 'Jaspr: Clean Here',

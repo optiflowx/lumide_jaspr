@@ -14,6 +14,7 @@ activation_events:
   - 'onProjectTemplate:jaspr.docs'
   - 'onCommand:jaspr.create'
   - 'onCommand:jaspr.doctor'
+  - 'onCommand:jaspr.update'
 
 permissions:
   - fileSystem:
@@ -167,6 +168,9 @@ contributes:
       category: 'Jaspr'
     - id: jaspr.convertHtml
       title: 'Jaspr: Convert HTML to Jaspr'
+      category: 'Jaspr'
+    - id: jaspr.update
+      title: 'Jaspr: Update CLI'
       category: 'Jaspr'
     - id: jaspr.tools
       title: 'Jaspr: Tools Menu'

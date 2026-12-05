@@ -305,6 +305,40 @@ jaspr:
     });
   });
 
+  group('Update CLI', () {
+    test('runs jaspr update and shows the new version', () async {
+      useHost(FakeHost());
+      host.shell.onSpawn = (pid, command) {
+        host.shell.answers['/fake/bin/jaspr --version'] = const ProcessResult(
+          exitCode: 0,
+          stdout: '0.23.6\n',
+          stderr: '',
+        );
+        host.shell.emitExit(pid, 0);
+      };
+      await service.statusBarService.setVisible(true);
+
+      await service.updateCli();
+
+      expect(host.shell.spawned.single, ['/fake/bin/jaspr', 'update']);
+      expect(host.statusBar.items['jaspr.status'], 'Jaspr 0.23.6');
+      expect(host.window.messages.single, 'jaspr_cli 0.23.6 is up to date.');
+    });
+
+    test('offers to install a missing CLI instead', () async {
+      useHost(FakeHost());
+      host.shell.answers.remove('which jaspr');
+
+      await service.updateCli();
+
+      expect(host.shell.spawned, isEmpty);
+      expect(
+        host.window.pickedFrom.single.map((item) => item.payload),
+        contains('install'),
+      );
+    });
+  });
+
   test('jasprModeOf reads the mode of the jaspr section', () {
     expect(jasprModeOf(jasprPubspec), 'static');
     expect(

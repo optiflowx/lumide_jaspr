@@ -98,6 +98,7 @@ class JasprPlugin extends LumidePlugin {
       cmdJasprBuild: jasprService.build,
       cmdJasprMigrate: jasprService.migrate,
       cmdJasprConvertHtml: jasprService.convertHtml,
+      cmdJasprUpdate: jasprService.updateCli,
       cmdJasprTools: jasprService.showToolsMenu,
       cmdJasprCleanForContext: ([args]) => jasprService.cleanForContext(args),
       cmdJasprDoctorForContext: ([args]) =>

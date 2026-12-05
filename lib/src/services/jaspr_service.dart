@@ -452,6 +452,23 @@ class JasprService {
     return picked?.payload?.toString();
   }
 
+  /// Updates the Jaspr CLI to its latest version with `jaspr update`, or
+  /// offers to install it when it is missing.
+  Future<void> updateCli([Map<String, dynamic>? args]) async {
+    if (await sdkManager.getJasprVersion() == null) {
+      await ensureCliReady();
+      return;
+    }
+
+    final run = await _runAndShow(['update'], null);
+    sdkManager.clearCache();
+    final version = await sdkManager.getJasprVersion();
+    await statusBarService.updateVersion(version ?? 'Not Found');
+    if (run.succeeded && version != null) {
+      await context.window.showMessage('jaspr_cli $version is up to date.');
+    }
+  }
+
   Future<void> doctorForContext(Map<String, dynamic>? args) async {
     final root = await projectService.projectRootFromMenuContext(args);
     await doctor(root);

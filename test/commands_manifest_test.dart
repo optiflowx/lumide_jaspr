@@ -43,6 +43,7 @@ void main() {
       containsAll([
         'onCommand:$cmdJasprCreate',
         'onCommand:$cmdJasprDoctor',
+        'onCommand:$cmdJasprUpdate',
       ]),
     );
   });
