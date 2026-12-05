@@ -95,24 +95,127 @@ class SdkManager {
     _dartMissingSince = null;
   }
 
-  /// Returns the installed jaspr CLI version string, or null if missing.
-  Future<String?> getJasprVersion() async {
-    try {
-      final command = await getJasprCommand();
-      final result = await context.shell.run(
-        command.first,
-        [...command.sublist(1), '--version'],
-      );
-      if (result.exitCode != 0) return null;
-      final output = result.stdout.toString().trim();
-      if (output.isEmpty) return null;
-      // Typical: "jaspr_cli version: 0.21.0" or bare "0.21.0"
-      final match = RegExp(r'(\d+\.\d+\.\d+(?:[-+][\w.]+)?)').firstMatch(output);
-      return match?.group(1) ?? output.split(RegExp(r'\s+')).last;
-    } catch (_) {
-      return null;
+  /// Runs `jaspr --version` and says what it found: the version, no CLI,
+  /// or why it couldn't tell.
+  ///
+  /// When `which` can't find jaspr, this still runs plain `jaspr`, which
+  /// Lumide resolves on its own.
+  Future<JasprCliStatus> checkJasprCli() async {
+    final command = await getJasprCommand();
+    final (exitCode, stdout, stderr) = await context.shell
+        .run(command.first, [...command.sublist(1), '--version'])
+        .then<(int?, String, String)>(
+          (result) => (
+            result.exitCode,
+            result.stdout.toString().trim(),
+            result.stderr.toString().trim(),
+          ),
+        )
+        .catchError((Object error) => (null, '', error.toString()));
+    if (exitCode == null) {
+      if (_isRestrictedMode(stderr)) {
+        return const JasprCliFailed(JasprCliStatus.restrictedModeMessage);
+      }
+      return JasprCliFailed(_couldNotRun(_shortReason(stderr)));
     }
+
+    final notFound =
+        exitCode == 127 ||
+        (exitCode == 255 && stderr.contains('Executable not found'));
+    if (notFound) {
+      return const JasprCliMissing();
+    }
+    if (exitCode != 0) {
+      final details = switch (stderr) {
+        '' => stdout,
+        _ => stderr,
+      };
+      final reason = switch (details) {
+        '' => 'it exited with code $exitCode',
+        _ => _shortReason(details),
+      };
+      return JasprCliFailed(_couldNotRun(reason));
+    }
+    if (stdout.isEmpty) {
+      return JasprCliFailed(_couldNotRun('it printed no version'));
+    }
+
+    // Typical: "jaspr_cli version: 0.21.0" or bare "0.21.0"
+    final match = RegExp(r'(\d+\.\d+\.\d+(?:[-+][\w.]+)?)').firstMatch(stdout);
+    return JasprCliFound(match?.group(1) ?? stdout.split(RegExp(r'\s+')).last);
   }
+
+  /// The installed jaspr CLI's version, or null when [checkJasprCli] found
+  /// none or failed.
+  Future<String?> getJasprVersion() async => switch (await checkJasprCli()) {
+    JasprCliFound(:final version) => version,
+    _ => null,
+  };
+
+  static bool _isRestrictedMode(String text) {
+    return text.contains('Restricted Mode') ||
+        text.contains('JSON-RPC error 403');
+  }
+
+  static String _couldNotRun(String reason) =>
+      "Couldn't run `jaspr --version`: $reason";
+
+  /// The first line of [text], without the prefixes errors carry.
+  static String _shortReason(String text) {
+    final firstLine = text.trim().split('\n').first.trim();
+    final reason = firstLine
+        .replaceFirst(RegExp(r'^JSON-RPC error -?\d+( \([^)]*\))?: '), '')
+        .replaceFirst(RegExp(r'^\w*(Exception|Error): '), '');
+    if (reason.length <= 160) {
+      return reason;
+    }
+    return '${reason.substring(0, 157)}...';
+  }
+}
+
+/// What looking for the Jaspr CLI found.
+sealed class JasprCliStatus {
+  const JasprCliStatus();
+
+  static const String missingMessage =
+      'The Jaspr CLI is not installed. Run `dart pub global activate '
+      'jaspr_cli`, then try again.';
+
+  static const String restrictedModeMessage =
+      "Lumide is in Restricted Mode, so it can't run jaspr. Trust this "
+      'workspace, then try again.';
+
+  /// What to tell the user when the CLI can't be used, or null when it
+  /// can.
+  String? get problem;
+}
+
+/// The CLI is installed, at [version].
+final class JasprCliFound extends JasprCliStatus {
+  const JasprCliFound(this.version);
+
+  final String version;
+
+  @override
+  String? get problem => null;
+}
+
+/// The CLI is not installed.
+final class JasprCliMissing extends JasprCliStatus {
+  const JasprCliMissing();
+
+  @override
+  String get problem => JasprCliStatus.missingMessage;
+}
+
+/// Running the CLI failed for another reason, which [message] tells.
+final class JasprCliFailed extends JasprCliStatus {
+  const JasprCliFailed(this.message);
+
+  final String message;
+
+  @override
+  String get problem => message;
 }
 
 /// Compares dotted semantic versions; returns negative if [a] < [b].

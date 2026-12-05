@@ -71,7 +71,17 @@ class FakeShell implements LumideShell {
       stdout: '0.23.5\n',
       stderr: '',
     ),
+    // Lumide resolves a bare command itself, and answers so when it can't.
+    'jaspr --version': const ProcessResult(
+      exitCode: 255,
+      stdout: '',
+      stderr: 'Executable not found or not executable',
+    ),
   };
+
+  /// Errors [run] throws by the command and its arguments, as Lumide does
+  /// in Restricted Mode.
+  final errors = <String, Object>{};
   final _stdout = <void Function(int, String)>[];
   final _stderr = <void Function(int, String)>[];
   final _exit = <void Function(int, int)>[];
@@ -103,6 +113,9 @@ class FakeShell implements LumideShell {
     String? stdin,
   }) async {
     ran.add([command, ...arguments]);
+    if (errors[[command, ...arguments].join(' ')] case final error?) {
+      throw error;
+    }
     return answers[[command, ...arguments].join(' ')] ??
         const ProcessResult(exitCode: 1, stdout: '', stderr: '');
   }

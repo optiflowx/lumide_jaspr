@@ -81,9 +81,7 @@ class ProjectCreator {
   final JasprService jasprService;
   final SdkManager sdkManager;
 
-  static const String missingCliMessage =
-      'The Jaspr CLI is not installed. Run `dart pub global activate '
-      'jaspr_cli`, then try again.';
+  static const String missingCliMessage = JasprCliStatus.missingMessage;
 
   /// Has Lumide send the templates' requests here.
   void register(LumideProjects projects) {
@@ -108,10 +106,10 @@ class ProjectCreator {
     }
 
     sdkManager.clearCache();
-    final version = await sdkManager.getJasprVersion();
-    if (version == null) {
-      throw const JasprProjectException(missingCliMessage);
-    }
+    final version = switch (await sdkManager.checkJasprCli()) {
+      JasprCliFound(:final version) => version,
+      final status => throw JasprProjectException(status.problem ?? ''),
+    };
     if (compareSemver(version, minimumJasprVersion) < 0) {
       throw JasprProjectException(
         'jaspr_cli $version is too old for these templates. Run `jaspr '

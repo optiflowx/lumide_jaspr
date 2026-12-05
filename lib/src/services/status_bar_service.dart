@@ -59,6 +59,11 @@ class StatusBarService {
     await _update('Jaspr $version', 'Jaspr CLI $version');
   }
 
+  /// Shows that the CLI couldn't be checked, with [message] saying why.
+  Future<void> setCliFailed(String message) async {
+    await _update('Jaspr', message);
+  }
+
   Future<void> setStarting() async {
     await _update('Starting Jaspr...', 'Starting Jaspr daemon');
     await _ensureStopItem();

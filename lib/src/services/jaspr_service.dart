@@ -141,7 +141,15 @@ class JasprService {
   }
 
   Future<bool> ensureCliReady() async {
-    final version = await sdkManager.getJasprVersion();
+    final status = await sdkManager.checkJasprCli();
+    if (status is JasprCliFailed) {
+      await context.window.showMessage(status.message, type: MessageType.error);
+      return false;
+    }
+    final version = switch (status) {
+      JasprCliFound(:final version) => version,
+      _ => null,
+    };
     if (version == null) {
       final choice = await context.window.showQuickPick(
         [
@@ -194,7 +202,18 @@ class JasprService {
       }
 
       sdkManager.clearCache();
-      final version = await sdkManager.getJasprVersion();
+      final status = await sdkManager.checkJasprCli();
+      if (status is JasprCliFailed) {
+        await context.window.showMessage(
+          status.message,
+          type: MessageType.error,
+        );
+        return false;
+      }
+      final version = switch (status) {
+        JasprCliFound(:final version) => version,
+        _ => null,
+      };
       if (version == null ||
           compareSemver(version, minimumJasprVersion) < 0) {
         await context.window.showMessage(
@@ -216,12 +235,18 @@ class JasprService {
   }
 
   Future<void> checkSdk() async {
-    final version = await sdkManager.getJasprVersion();
-    if (version == null) {
-      await statusBarService.updateVersion('Not Found');
-      return;
+    await _showCliStatus(await sdkManager.checkJasprCli());
+  }
+
+  Future<void> _showCliStatus(JasprCliStatus status) async {
+    switch (status) {
+      case JasprCliFound(:final version):
+        await statusBarService.updateVersion(version);
+      case JasprCliMissing():
+        await statusBarService.updateVersion('Not Found');
+      case JasprCliFailed(:final message):
+        await statusBarService.setCliFailed(message);
     }
-    await statusBarService.updateVersion(version);
   }
 
   Future<void> doctor([String? projectRoot]) async {
@@ -499,16 +524,16 @@ class JasprService {
   /// Updates the Jaspr CLI to its latest version with `jaspr update`, or
   /// offers to install it when it is missing.
   Future<void> updateCli([Map<String, dynamic>? args]) async {
-    if (await sdkManager.getJasprVersion() == null) {
+    if (await sdkManager.checkJasprCli() is! JasprCliFound) {
       await ensureCliReady();
       return;
     }
 
     final run = await _runAndShow(['update'], null);
     sdkManager.clearCache();
-    final version = await sdkManager.getJasprVersion();
-    await statusBarService.updateVersion(version ?? 'Not Found');
-    if (run.succeeded && version != null) {
+    final status = await sdkManager.checkJasprCli();
+    await _showCliStatus(status);
+    if (status case JasprCliFound(:final version) when run.succeeded) {
       await context.window.showMessage('jaspr_cli $version is up to date.');
     }
   }

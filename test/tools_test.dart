@@ -339,6 +339,35 @@ jaspr:
     });
   });
 
+  group('CLI check', () {
+    test('shows why the check failed instead of offering to install', () async {
+      useHost(FakeHost());
+      host.shell.answers['/fake/bin/jaspr --version'] = const ProcessResult(
+        exitCode: 70,
+        stdout: '',
+        stderr: 'Bad state: broken snapshot\n',
+      );
+
+      await service.updateCli();
+
+      expect(host.window.pickedFrom, isEmpty);
+      expect(
+        host.window.messages.single,
+        "Couldn't run `jaspr --version`: Bad state: broken snapshot",
+      );
+    });
+
+    test('shows a missing CLI in the status bar', () async {
+      useHost(FakeHost());
+      host.shell.answers.remove('which jaspr');
+      await service.statusBarService.setVisible(true);
+
+      await service.checkSdk();
+
+      expect(host.statusBar.items['jaspr.status'], 'Jaspr Not Found');
+    });
+  });
+
   test('jasprModeOf reads the mode of the jaspr section', () {
     expect(jasprModeOf(jasprPubspec), 'static');
     expect(

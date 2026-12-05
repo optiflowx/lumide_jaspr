@@ -225,6 +225,86 @@ void main() {
       expect(host.shell.spawned, isEmpty);
     });
 
+    Matcher failsWith(Object? message) => throwsA(
+      isA<JasprProjectException>().having((e) => e.message, 'message', message),
+    );
+
+    test('says to trust the workspace in Restricted Mode', () async {
+      const restricted = _RpcError(
+        403,
+        'Workspace execution is disabled in Restricted Mode',
+      );
+      host.shell.errors['which jaspr'] = restricted;
+      host.shell.errors['jaspr --version'] = restricted;
+
+      await expectLater(
+        creator.create(_request('jaspr.static')),
+        failsWith(
+          "Lumide is in Restricted Mode, so it can't run jaspr. Trust this "
+          'workspace, then try again.',
+        ),
+      );
+      expect(host.shell.spawned, isEmpty);
+    });
+
+    test('says why running jaspr failed', () async {
+      host.shell.errors['/fake/bin/jaspr --version'] = const _RpcError(
+        -32000,
+        'Process timed out',
+      );
+
+      await expectLater(
+        creator.create(_request('jaspr.static')),
+        failsWith("Couldn't run `jaspr --version`: Process timed out"),
+      );
+    });
+
+    test('says what jaspr printed when it exits with an error', () async {
+      host.shell.answers['/fake/bin/jaspr --version'] = const ProcessResult(
+        exitCode: 1,
+        stdout: '',
+        stderr: 'Could not find a file named "pubspec.yaml"\nmore\n',
+      );
+
+      await expectLater(
+        creator.create(_request('jaspr.static')),
+        failsWith(
+          "Couldn't run `jaspr --version`: Could not find a file named "
+          '"pubspec.yaml"',
+        ),
+      );
+    });
+
+    test('accepts a beta CLI newer than the minimum', () async {
+      host.shell.answers['/fake/bin/jaspr --version'] = const ProcessResult(
+        exitCode: 0,
+        stdout: '0.24.0-beta.2\n',
+        stderr: '',
+      );
+      host.shell.onSpawn = (pid, command) => host.shell.emitExit(pid, 0);
+
+      final creation = await creator.create(
+        _request('jaspr.static', values: {'pubGet': false}),
+      );
+
+      expect(creation.openFiles, ['lib/main.server.dart']);
+      expect(host.shell.spawned.single.first, '/fake/bin/jaspr');
+    });
+
+    test('runs jaspr itself when which cannot find it', () async {
+      host.shell.answers.remove('which jaspr');
+      host.shell.answers['jaspr --version'] = const ProcessResult(
+        exitCode: 0,
+        stdout: '0.24.0-beta.2\n',
+        stderr: '',
+      );
+      host.shell.onSpawn = (pid, command) => host.shell.emitExit(pid, 0);
+
+      await creator.create(_request('jaspr.static', values: {'pubGet': false}));
+
+      expect(host.shell.spawned.single.first, 'jaspr');
+    });
+
     test('asks to update a CLI older than the templates need', () async {
       host.shell.answers['/fake/bin/jaspr --version'] = const ProcessResult(
         exitCode: 0,
@@ -283,4 +363,15 @@ class _FakeProjects implements LumideProjects {
     Future<LumideProjectCreation> Function(LumideProjectCreateRequest request)
     create,
   ) => templates.add(templateId);
+}
+
+/// An error from Lumide, as the plugin API throws it.
+class _RpcError implements Exception {
+  const _RpcError(this.code, this.message);
+
+  final int code;
+  final String message;
+
+  @override
+  String toString() => 'JSON-RPC error $code: $message';
 }
