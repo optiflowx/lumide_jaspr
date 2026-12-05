@@ -57,6 +57,12 @@ class RunService {
   /// Whether the daemon reported a server VM service in this run.
   bool _serverReported = false;
 
+  /// The browser apps connected to this run, by the daemon's app ids.
+  final Set<String> _appIds = {};
+
+  /// Whether Lumide was told the run's VM service.
+  bool _attachReported = false;
+
   Future<void> init() async {
     final logLimit =
         await context.workspace.getConfiguration(confLogEntryLimit) as int? ??
@@ -83,6 +89,7 @@ class RunService {
     context.launch.onImportConfiguration(importVscodeJasprLaunch);
     context.launch.onConfigure(_handleConfigureRequest);
     context.launch.onLaunch(_handleLaunchRequest);
+    context.launch.onReload(_handleReloadRequest);
 
     final initialConfigs = await _currentLaunchConfigurations();
     await context.launch.registerProvider(
@@ -409,6 +416,8 @@ class RunService {
             : LumideLaunchKind.run);
     _runId = DateTime.now().millisecondsSinceEpoch;
     _serverReported = false;
+    _appIds.clear();
+    _attachReported = false;
     _debugTarget = await _readDebugTarget(cwd);
 
     await _output?.close();
@@ -481,6 +490,7 @@ class RunService {
       case 'server.started':
         await _markRunning();
         _serverReported = true;
+        await _reportAttach(event.params['vmServiceUri']?.toString());
         if (_launchMode == _JasprLaunchMode.debug &&
             _debugTarget != debugTargetClient) {
           final uri = event.params['vmServiceUri']?.toString();
@@ -493,7 +503,11 @@ class RunService {
           }
         }
       case 'client.debugPort':
+        _rememberApp(event);
         await statusBarService.setRunning();
+        if (!_serverReported) {
+          await _reportAttach(event.params['wsUri']?.toString());
+        }
         if (_launchMode == _JasprLaunchMode.debug && _debugsClient) {
           final uri = event.params['wsUri']?.toString();
           final appId = event.params['appId']?.toString();
@@ -509,19 +523,135 @@ class RunService {
       case 'client.stop':
         final appId = event.params['appId']?.toString();
         if (appId != null) {
+          _appIds.remove(appId);
           await debugSessionService.endSessionByAppId(appId);
         }
       // Release runs have no VM service, and client-only projects no server,
       // so server.started may never come.
       case 'client.start' || 'app.started':
+        _rememberApp(event);
         await _markRunning();
-      case 'daemon.connected' ||
-          'client.progress' ||
-          'app.progress' ||
-          JasprDaemonEvent.response:
+      case 'client.progress' || 'app.progress':
+        await _showProgress(event);
+      case 'daemon.connected' || JasprDaemonEvent.response:
         break;
       default:
         logService.info('Unhandled daemon event: ${event.name}');
+    }
+  }
+
+  void _rememberApp(JasprDaemonEvent event) {
+    if (event.params['appId']?.toString() case final appId?) {
+      _appIds.add(appId);
+    }
+  }
+
+  /// Shows a build or restart in the status bar while it runs.
+  Future<void> _showProgress(JasprDaemonEvent event) async {
+    if (!_isRunning) {
+      return;
+    }
+
+    final message = event.params['message']?.toString().trim() ?? '';
+    final finished = event.params['finished'] == true;
+    if (finished || message.isEmpty) {
+      await statusBarService.setRunning();
+      return;
+    }
+
+    await statusBarService.setBusy(message);
+  }
+
+  /// Tells Lumide the VM service at [uri], once a run: the server's or,
+  /// with a client-only project, the first browser app's.
+  Future<void> _reportAttach(String? uri) async {
+    final kind = _activeLaunchKind;
+    if (_attachReported || kind == null || uri == null || uri.isEmpty) {
+      return;
+    }
+
+    _attachReported = true;
+    try {
+      await context.launch.didAttach(
+        LumideLaunchEvent(
+          providerId: launchProviderJaspr,
+          kind: kind,
+          configurationId: _activeLaunchConfigurationId ?? launchConfigCurrent,
+          vmServiceUri: uri,
+        ),
+      );
+    } catch (_) {
+      // Lumide before 0.25 has no didAttach; nothing depends on it.
+    }
+  }
+
+  /// Restarts the browser apps of the run Lumide names, such as after an
+  /// agent changed the code. The daemon can only restart them fully, so a
+  /// hot reload request restarts them too.
+  Future<LumideLaunchReloadResult> _handleReloadRequest(
+    LumideLaunchReloadRequest request,
+  ) async {
+    final configurationId =
+        _activeLaunchConfigurationId ?? launchConfigCurrent;
+    final runsIt =
+        request.providerId == launchProviderJaspr &&
+        _activeLaunchKind != null &&
+        daemonService.isRunning &&
+        request.configurationId == configurationId;
+    if (!runsIt) {
+      return const LumideLaunchReloadResult(
+        ok: false,
+        message: 'This Jaspr run is not running.',
+      );
+    }
+
+    final appIds = _appIds.toList();
+    if (appIds.isEmpty) {
+      return const LumideLaunchReloadResult(
+        ok: false,
+        message: 'No browser has the Jaspr app open yet.',
+      );
+    }
+
+    final errors = [
+      for (final appId in appIds) ?await _restartApp(appId),
+    ];
+    final restarted = switch (errors.length) {
+      0 => 'Restarted the Jaspr app.',
+      final failed when failed == appIds.length => 'The restart failed.',
+      final failed =>
+        'Restarted the Jaspr app in ${appIds.length - failed} of '
+            '${appIds.length} browsers.',
+    };
+    final message = switch (request.fullRestart) {
+      true => restarted,
+      false => '$restarted Jaspr has no hot reload, so the app restarted.',
+    };
+    return LumideLaunchReloadResult(
+      ok: errors.isEmpty,
+      message: message,
+      errors: errors,
+    );
+  }
+
+  /// Restarts the browser app [appId]; returns why it failed, or null.
+  Future<String?> _restartApp(String appId) async {
+    try {
+      final reply = await daemonService.request(
+        'client.restart',
+        params: {'appId': appId, 'fullRestart': true},
+      );
+      if (reply['error'] case final error?) {
+        return '$error';
+      }
+
+      final result = reply['result'];
+      if (result is Map && result['code'] != 0) {
+        return result['message']?.toString() ?? 'The restart failed.';
+      }
+      return null;
+    } catch (e) {
+      return '$e';
     }
   }
 

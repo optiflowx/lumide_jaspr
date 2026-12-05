@@ -21,6 +21,25 @@ class FakeDaemonService extends ServeDaemonService {
 
   bool _running = false;
 
+  /// Requests sent to the daemon, with their params.
+  final requests = <(String, Map<String, Object?>)>[];
+
+  /// How the daemon answers each request.
+  Map<String, dynamic> Function(String method, Map<String, Object?> params)
+  reply = (method, params) => {
+    'result': {'code': 0, 'message': 'Success'},
+  };
+
+  @override
+  Future<Map<String, dynamic>> request(
+    String method, {
+    Map<String, Object?> params = const {},
+    Duration timeout = const Duration(seconds: 30),
+  }) async {
+    requests.add((method, params));
+    return reply(method, params);
+  }
+
   @override
   bool get isRunning => _running;
 

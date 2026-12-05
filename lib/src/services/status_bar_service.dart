@@ -69,6 +69,11 @@ class StatusBarService {
     await _ensureStopItem();
   }
 
+  /// Shows what the running daemon is busy with, such as building.
+  Future<void> setBusy(String message) async {
+    await _update('Jaspr: $message', message);
+  }
+
   Future<void> setFailed() async {
     await _update('Jaspr failed', 'Jaspr failed to start');
     await _hideStopItem();

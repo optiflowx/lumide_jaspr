@@ -291,6 +291,19 @@ class FakeLaunch implements LumideLaunch {
   void onLaunch(Future<void> Function(LumideLaunchRequest request) callback) =>
       launchHandler = callback;
 
+  Future<LumideLaunchReloadResult> Function(LumideLaunchReloadRequest request)?
+  reloadHandler;
+  final attached = <LumideLaunchEvent>[];
+
+  @override
+  void onReload(
+    Future<LumideLaunchReloadResult> Function(LumideLaunchReloadRequest request)
+    callback,
+  ) => reloadHandler = callback;
+
+  @override
+  Future<void> didAttach(LumideLaunchEvent event) async => attached.add(event);
+
   @override
   void onConfigure(
     Future<LumideLaunchConfiguration?> Function(

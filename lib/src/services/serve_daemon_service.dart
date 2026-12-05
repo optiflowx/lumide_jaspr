@@ -115,6 +115,10 @@ class ServeDaemonService {
   HostProcess? _process;
   bool get isRunning => _process != null;
 
+  /// Requests sent with [request] that have no reply yet, by id.
+  final Map<String, Completer<Map<String, dynamic>>> _pending = {};
+  int _nextRequestId = 0;
+
   JasprDaemonEventHandler? onEvent;
   void Function(int? exitCode)? onExit;
 
@@ -189,13 +193,23 @@ class ServeDaemonService {
     return script;
   }
 
-  /// Hands the event on [line] to [onEvent]. Events are not awaited one
-  /// after the other, so a debugger attaching does not hold up output, and
-  /// a failing handler is logged rather than ending the plugin.
+  /// Hands the event on [line] to [onEvent], and a reply to the [request]
+  /// waiting for it. Events are not awaited one after the other, so a
+  /// debugger attaching does not hold up output, and a failing handler is
+  /// logged rather than ending the plugin.
   void _handleLine(String line) {
     final event = parseDaemonLine(line);
+    if (event == null) {
+      return;
+    }
+
+    if (event.name == JasprDaemonEvent.response) {
+      final id = event.params['id']?.toString();
+      _pending.remove(id)?.complete(event.params);
+    }
+
     final handler = onEvent;
-    if (event == null || handler == null) {
+    if (handler == null) {
       return;
     }
 
@@ -213,7 +227,43 @@ class ServeDaemonService {
     }
 
     _process = null;
+    for (final reply in _pending.values) {
+      reply.completeError(StateError('The Jaspr daemon exited'));
+    }
+    _pending.clear();
     onExit?.call(code);
+  }
+
+  /// Sends [method] with [params] to the daemon, and returns its reply:
+  /// `result` or `error`, as the daemon answers. Throws when the daemon is
+  /// not running, exits first, or does not answer within [timeout].
+  Future<Map<String, dynamic>> request(
+    String method, {
+    Map<String, Object?> params = const {},
+    Duration timeout = const Duration(seconds: 30),
+  }) async {
+    final process = _process;
+    if (process == null) {
+      throw StateError('The Jaspr daemon is not running');
+    }
+
+    final id = 'lumide.${_nextRequestId++}';
+    final reply = Completer<Map<String, dynamic>>();
+    _pending[id] = reply;
+    final line = jsonEncode([
+      {'method': method, 'id': id, 'params': params},
+    ]);
+    if (!await process.write('$line\n')) {
+      _pending.remove(id);
+      throw StateError('Could not send $method to the Jaspr daemon');
+    }
+
+    try {
+      return await reply.future.timeout(timeout);
+    } on TimeoutException {
+      _pending.remove(id);
+      rethrow;
+    }
   }
 
   /// Requests a graceful daemon shutdown, and ends the daemon's process tree
