@@ -1,7 +1,9 @@
+import 'package:lumide_api/lumide_api.dart';
 import 'package:lumide_jaspr/lumide_jaspr.dart';
 import 'package:test/test.dart';
 
 import 'support/fake_host.dart';
+import 'support/pub_output.dart';
 
 void main() {
   group('JasprCreateOptions.createArgs', () {
@@ -20,6 +22,7 @@ void main() {
         'multi-page',
         '--flutter',
         'plugins-only',
+        '--no-pub-get',
         'my_site',
       ]);
     });
@@ -42,6 +45,7 @@ void main() {
         'create',
         '--template',
         'docs',
+        '--no-pub-get',
         'docs_site',
       ]);
     });
@@ -92,7 +96,7 @@ void main() {
 
         await service.create(defaultParent: '/fake/parent');
 
-        expect(host.shell.spawned.single, [
+        expect(host.shell.spawned.first, [
           '/fake/bin/jaspr',
           'create',
           '--mode',
@@ -101,9 +105,12 @@ void main() {
           'multi-page',
           '--flutter',
           'plugins-only',
+          '--no-pub-get',
           'my_site',
         ]);
-        expect(host.shell.spawnedIn.single, '/fake/parent');
+        expect(host.shell.spawnedIn.first, '/fake/parent');
+        expect(host.shell.spawned.last, ['dart', 'pub', 'get']);
+        expect(host.shell.spawnedIn.last, '/fake/parent/my_site');
         final tools = host.window.channels.singleWhere(
           (channel) => channel.name == 'Jaspr Tools',
         );
@@ -111,6 +118,34 @@ void main() {
         expect(host.window.messages.last, contains('ready'));
       },
     );
+
+    test('warns when the packages fail, after opening the project', () async {
+      host.window
+        ..pick = 'static'
+        ..inputs.add('my_site');
+      host.shell.onSpawn = (pid, command) {
+        if (command.first == 'dart') {
+          host.shell
+            ..emitStderr(pid, pubGetFailure)
+            ..emitExit(pid, 1);
+          return;
+        }
+        host.files['/fake/parent/my_site/lib/main.server.dart'] = '';
+        host.shell.emitExit(pid, 0);
+      };
+
+      await service.create(defaultParent: '/fake/parent');
+
+      expect(host.editor.opened, [
+        Uri.file('/fake/parent/my_site/lib/main.server.dart').toString(),
+      ]);
+      expect(host.window.messages.single, contains('Created my_site'));
+      expect(
+        host.window.messages.single,
+        contains('dart pub add jaspr_router:^0.10.0-beta.2'),
+      );
+      expect(host.window.messageTypes.single, MessageType.warning);
+    });
 
     test('shows why jaspr create failed', () async {
       host.window
@@ -128,6 +163,8 @@ void main() {
         host.window.messages.single,
         'jaspr create failed: Could not find package jaspr_router.',
       );
+      expect(host.editor.opened, isEmpty);
+      expect(host.shell.spawned, hasLength(1));
     });
 
     test('explains a failure with the error, not the usage after it', () async {

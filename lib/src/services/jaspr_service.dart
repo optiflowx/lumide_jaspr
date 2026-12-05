@@ -29,7 +29,7 @@ class JasprCreateOptions {
   final String? backend;
   final String? template;
 
-  /// Whether `jaspr create` runs `dart pub get` in the new project.
+  /// Whether `dart pub get` runs in the new project once it is created.
   final bool pubGet;
 
   bool get isClientMode => mode == 'client';
@@ -43,7 +43,8 @@ class JasprCreateOptions {
 
   /// The arguments of `jaspr create` for a project in folder [name], run in
   /// the folder that will hold it, so the CLI makes the folder itself and
-  /// leaves nothing behind when it refuses the options.
+  /// leaves nothing behind when it refuses the options. Packages are got
+  /// separately, so a project whose packages don't resolve is still made.
   List<String> createArgs(String name) {
     final presets = switch (template) {
       final template? => ['--template', template],
@@ -57,7 +58,34 @@ class JasprCreateOptions {
         if (mode == 'server') ...['--backend', backend ?? 'none'],
       ],
     };
-    return ['create', ...presets, if (!pubGet) '--no-pub-get', name];
+    return ['create', ...presets, '--no-pub-get', name];
+  }
+}
+
+/// How creating a project went: `jaspr create`, then `dart pub get` when
+/// the packages were asked for.
+class JasprCreation {
+  const JasprCreation({required this.create, this.packages});
+
+  final CliRun create;
+
+  /// The run of `dart pub get`, or null when it did not run.
+  final CliRun? packages;
+
+  bool get created => create.succeeded;
+
+  bool get packagesFailed => packages?.succeeded == false;
+
+  /// Says that project [name] was created but its packages were not, with
+  /// the command pub suggests to fix them, if any.
+  String packagesWarning(String name) {
+    final warning =
+        'Created $name, but getting its packages failed. See Jaspr Tools '
+        'for details.';
+    return switch (packages?.suggestedCommand) {
+      final command? => '$warning Pub suggests: $command',
+      null => warning,
+    };
   }
 }
 
@@ -586,10 +614,10 @@ class JasprService {
       return;
     }
 
-    final run = await runCreate(options, parent: parent, name: name);
-    if (!run.succeeded) {
+    final creation = await runCreate(options, parent: parent, name: name);
+    if (!creation.created) {
       await context.window.showMessage(
-        'jaspr create failed: ${run.failureOf('create')}',
+        'jaspr create failed: ${creation.create.failureOf('create')}',
         type: MessageType.error,
       );
       return;
@@ -600,14 +628,23 @@ class JasprService {
       await context.editor.openDocument(Uri.file(entry).toString());
     }
 
+    if (creation.packagesFailed) {
+      await context.window.showMessage(
+        creation.packagesWarning(name),
+        type: MessageType.warning,
+      );
+      return;
+    }
+
     await context.window.showMessage(
       'Your Jaspr project is ready! Use Jaspr: Serve or Debug to start.',
     );
   }
 
-  /// Runs `jaspr create` for project [name] in folder [parent], showing
-  /// its output in the Jaspr Tools output when [showOutput].
-  Future<CliRun> runCreate(
+  /// Runs `jaspr create` for project [name] in folder [parent], then `dart
+  /// pub get` in it when [JasprCreateOptions.pubGet], showing their output
+  /// in the Jaspr Tools output when [showOutput].
+  Future<JasprCreation> runCreate(
     JasprCreateOptions options, {
     required String parent,
     required String name,
@@ -621,11 +658,41 @@ class JasprService {
       'Creating Jaspr project in ${path.join(parent, name)}...\n',
     );
 
-    return _cli.run(
+    final create = await _cli.run(
       options.createArgs(name),
       workingDirectory: parent,
       output: channel,
     );
+    if (!create.succeeded || !options.pubGet) {
+      return JasprCreation(create: create);
+    }
+
+    final packages = await _getPackages(path.join(parent, name), channel);
+    return JasprCreation(create: create, packages: packages);
+  }
+
+  Future<CliRun> _getPackages(
+    String projectDir,
+    LumideOutputChannel channel,
+  ) async {
+    await channel.append('> dart pub get\n');
+    try {
+      final run = await _cli.run(
+        ['pub', 'get'],
+        workingDirectory: projectDir,
+        output: channel,
+        command: await sdkManager.getDartCommand(),
+      );
+      if (!run.succeeded) {
+        await channel.append(
+          'dart pub get exited with code ${run.exitCode}.\n',
+        );
+      }
+      return run;
+    } catch (error) {
+      await channel.append('dart pub get failed: $error\n');
+      return CliRun(exitCode: -1, errors: '$error');
+    }
   }
 
   Future<JasprCreateOptions?> _pickCreateOptions(String version) async {

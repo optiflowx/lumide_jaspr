@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:lumide_api/lumide_api.dart';
 import 'package:lumide_jaspr/src/constants.dart';
 import 'package:lumide_jaspr/src/services/jaspr_service.dart';
@@ -118,18 +120,36 @@ class ProjectCreator {
     }
 
     final options = template.optionsFor(request);
-    final run = await jasprService.runCreate(
+    final creation = await jasprService.runCreate(
       options,
       parent: request.parent,
       name: request.name,
       showOutput: false,
     );
-    if (!run.succeeded) {
+    if (!creation.created) {
       throw JasprProjectException(
-        'jaspr create failed: ${run.failureOf('create')}',
+        'jaspr create failed: ${creation.create.failureOf('create')}',
       );
     }
 
+    if (creation.packagesFailed) {
+      _warnAfterOpening(creation.packagesWarning(request.name));
+    }
     return LumideProjectCreation(openFiles: [options.entryFile]);
+  }
+
+  /// Shows [warning] once the project is returned, since a creation
+  /// carries no message, and never fails the creation.
+  void _warnAfterOpening(String warning) {
+    unawaited(
+      Future(() async {
+        try {
+          await jasprService.context.window.showMessage(
+            warning,
+            type: MessageType.warning,
+          );
+        } catch (_) {}
+      }),
+    );
   }
 }

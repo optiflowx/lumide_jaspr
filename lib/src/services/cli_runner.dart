@@ -39,7 +39,21 @@ class CliRun {
     };
     return all.sublist(start).join('\n');
   }
+
+  /// The command pub suggests to make the packages resolve, such as `dart
+  /// pub add jaspr_router:^0.10.0`, or null when it suggests none.
+  String? get suggestedCommand {
+    final suggestion = RegExp(
+      r'^\W*\* Try .*?: ((?:dart|flutter) pub \S.*)$',
+      multiLine: true,
+    ).firstMatch(stripAnsi('$errors\n$output'));
+    return suggestion?.group(1)?.trim();
+  }
 }
+
+/// [text] without its ANSI escape codes, such as colors.
+String stripAnsi(String text) =>
+    text.replaceAll(RegExp(r'\x1B\[[0-9;?]*[A-Za-z]'), '');
 
 /// Runs the `jaspr` CLI through Lumide's shell, writing its output to an
 /// output channel as it comes, so long commands such as `jaspr create`
@@ -53,12 +67,15 @@ class CliRunner {
   final SdkManager sdkManager;
   final ProcessHub processHub;
 
+  /// Runs `jaspr` with [args], or [command] instead of `jaspr`, such as
+  /// `dart`.
   Future<CliRun> run(
     List<String> args, {
     required String? workingDirectory,
     required LumideOutputChannel output,
+    List<String>? command,
   }) async {
-    final command = await sdkManager.getJasprCommand();
+    command ??= await sdkManager.getJasprCommand();
     final process = await processHub.spawn(
       command.first,
       [...command.sublist(1), ...args],

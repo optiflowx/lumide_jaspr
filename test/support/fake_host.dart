@@ -156,6 +156,10 @@ class FakeShell implements LumideShell {
 
 class FakeWindow implements LumideWindow {
   final messages = <String>[];
+  final messageTypes = <MessageType>[];
+
+  /// Whether [showMessage] throws, as when Lumide is gone.
+  bool failMessages = false;
   final confirmations = <String>[];
   final channels = <FakeOutput>[];
   bool confirm = true;
@@ -214,7 +218,13 @@ class FakeWindow implements LumideWindow {
     String message, {
     MessageType type = MessageType.info,
     String? title,
-  }) async => messages.add(message);
+  }) async {
+    if (failMessages) {
+      throw StateError('Lumide is gone');
+    }
+    messages.add(message);
+    messageTypes.add(type);
+  }
 
   @override
   Future<LumideOutputChannel> createOutputChannel(
@@ -478,6 +488,10 @@ class FakeEditor implements LumideEditor {
   /// The text selected in the active editor.
   String? selectedText;
   final replacedSelections = <String>[];
+  final opened = <String>[];
+
+  @override
+  Future<void> openDocument(String uri) async => opened.add(uri);
 
   @override
   Future<String?> getSelectedText() async => selectedText;

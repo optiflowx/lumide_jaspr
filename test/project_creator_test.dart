@@ -3,6 +3,7 @@ import 'package:lumide_jaspr/lumide_jaspr.dart';
 import 'package:test/test.dart';
 
 import 'support/fake_host.dart';
+import 'support/pub_output.dart';
 
 LumideProjectCreateRequest _request(
   String templateId, {
@@ -34,6 +35,7 @@ void main() {
         'single-page',
         '--flutter',
         'embedded',
+        '--no-pub-get',
         'my_site',
       ]);
     });
@@ -53,6 +55,7 @@ void main() {
         'none',
         '--backend',
         'shelf',
+        '--no-pub-get',
         'my_site',
       ]);
     });
@@ -70,6 +73,7 @@ void main() {
         'single-page',
         '--flutter',
         'none',
+        '--no-pub-get',
         'my_app',
       ]);
       expect(options.entryFile, 'lib/main.client.dart');
@@ -131,11 +135,79 @@ void main() {
 
         final creation = await creator.create(_request('jaspr.server'));
 
-        expect(host.shell.spawned.single.last, 'my_site');
-        expect(host.shell.spawnedIn.single, '/projects');
+        expect(host.shell.spawned.first.last, 'my_site');
+        expect(host.shell.spawnedIn.first, '/projects');
         expect(creation.openFiles, ['lib/main.server.dart']);
       },
     );
+
+    test(
+      'gets the packages as a step of its own, then warns of nothing',
+      () async {
+        host.shell.onSpawn = (pid, command) => host.shell.emitExit(pid, 0);
+
+        await creator.create(_request('jaspr.static'));
+        await pumpEventQueue();
+
+        expect(host.shell.spawned.first, contains('--no-pub-get'));
+        expect(host.shell.spawned.last, ['dart', 'pub', 'get']);
+        expect(host.shell.spawnedIn.last, '/projects/my_site');
+        expect(host.window.messages, isEmpty);
+      },
+    );
+
+    test('opens the project when its packages fail, then warns', () async {
+      host.shell.onSpawn = (pid, command) {
+        if (command.first == 'dart') {
+          host.shell
+            ..emitStdout(pid, 'Resolving dependencies...\n')
+            ..emitStderr(pid, pubGetFailure)
+            ..emitExit(pid, 1);
+          return;
+        }
+        host.shell.emitExit(pid, 0);
+      };
+
+      final creation = await creator.create(_request('jaspr.static'));
+      final shownBeforeOpening = List.of(host.window.messages);
+      await pumpEventQueue();
+
+      expect(creation.openFiles, ['lib/main.server.dart']);
+      expect(shownBeforeOpening, isEmpty);
+      expect(
+        host.window.messages.single,
+        'Created my_site, but getting its packages failed. See Jaspr Tools '
+        'for details. Pub suggests: dart pub add jaspr_router:^0.10.0-beta.2',
+      );
+      expect(host.window.messageTypes.single, MessageType.warning);
+      final tools = host.window.channels.singleWhere(
+        (channel) => channel.name == 'Jaspr Tools',
+      );
+      expect('${tools.text}', contains('version solving failed'));
+    });
+
+    test('opens the project without a warning that fails to show', () async {
+      host.window.failMessages = true;
+      host.shell.onSpawn = (pid, command) =>
+          host.shell.emitExit(pid, switch (command.first) {
+            'dart' => 1,
+            _ => 0,
+          });
+
+      final creation = await creator.create(_request('jaspr.static'));
+      await pumpEventQueue();
+
+      expect(creation.openFiles, ['lib/main.server.dart']);
+    });
+
+    test('skips pub get when Get Packages is off', () async {
+      host.shell.onSpawn = (pid, command) => host.shell.emitExit(pid, 0);
+
+      await creator.create(_request('jaspr.static', values: {'pubGet': false}));
+
+      expect(host.shell.spawned.single.first, '/fake/bin/jaspr');
+      expect(host.shell.spawned.single, contains('--no-pub-get'));
+    });
 
     test('says how to install the CLI when it is missing', () async {
       host.shell.answers.remove('which jaspr');
@@ -197,6 +269,7 @@ void main() {
           ),
         ),
       );
+      expect(host.shell.spawned, hasLength(1));
     });
   });
 }
