@@ -121,6 +121,61 @@ jaspr:
     });
   });
 
+  group('Migrate', () {
+    const preview =
+        'lib/app.dart\n  ✓ dom-import · Use package:jaspr/dom.dart\n';
+
+    void printOnDryRun(String output) {
+      host.shell.onSpawn = (pid, command) {
+        if (command.contains('--dry-run')) {
+          host.shell.emitStdout(pid, output);
+        }
+        host.shell.emitExit(pid, 0);
+      };
+    }
+
+    test('previews, then applies once confirmed', () async {
+      useHost(FakeHost());
+      printOnDryRun(preview);
+
+      await service.migrate();
+
+      expect(host.shell.spawned, [
+        ['/fake/bin/jaspr', 'migrate', '--dry-run'],
+        ['/fake/bin/jaspr', 'migrate', '--apply'],
+      ]);
+      expect(host.window.confirmations, hasLength(1));
+      expect(host.window.messages.single, contains('dart pub get'));
+    });
+
+    test('applies nothing when not confirmed', () async {
+      useHost(FakeHost());
+      printOnDryRun(preview);
+      host.window.confirm = false;
+
+      await service.migrate();
+
+      expect(host.shell.spawned, [
+        ['/fake/bin/jaspr', 'migrate', '--dry-run'],
+      ]);
+    });
+
+    test('says when there is nothing to migrate', () async {
+      useHost(FakeHost());
+      printOnDryRun(
+        'Checking for migrations from 0.23.0 to 0.23.5...\n'
+        'No migrations available. Please update your Jaspr version in '
+        'pubspec.yaml manually.\n',
+      );
+
+      await service.migrate();
+
+      expect(host.shell.spawned, hasLength(1));
+      expect(host.window.confirmations, isEmpty);
+      expect(host.window.messages.single, 'No migrations to apply to work.');
+    });
+  });
+
   test('jasprModeOf reads the mode of the jaspr section', () {
     expect(jasprModeOf(jasprPubspec), 'static');
     expect(

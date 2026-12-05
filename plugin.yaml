@@ -162,6 +162,9 @@ contributes:
     - id: jaspr.build
       title: 'Jaspr: Build'
       category: 'Jaspr'
+    - id: jaspr.migrate
+      title: 'Jaspr: Migrate'
+      category: 'Jaspr'
     - id: jaspr.tools
       title: 'Jaspr: Tools Menu'
       category: 'Jaspr'

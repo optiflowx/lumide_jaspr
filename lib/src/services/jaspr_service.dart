@@ -268,6 +268,45 @@ class JasprService {
     }
   }
 
+  /// Migrates a Jaspr project's code to the latest Jaspr: previews the
+  /// changes with `jaspr migrate --dry-run`, then applies them once the
+  /// user agrees.
+  Future<void> migrate([Map<String, dynamic>? args]) async {
+    if (!await ensureCliReady()) return;
+    final root = await pickJasprProject('Select the Jaspr project to migrate');
+    if (root == null) {
+      return;
+    }
+
+    final preview = await _runAndShow(['migrate', '--dry-run'], root);
+    if (!preview.succeeded) {
+      return;
+    }
+    if (!migrationsFound(preview.output)) {
+      await context.window.showMessage(
+        'No migrations to apply to ${path.basename(root)}.',
+      );
+      return;
+    }
+
+    final accepted = await context.window.showConfirmDialog(
+      'Apply the changes previewed in Jaspr Tools? This edits your code and '
+      'updates Jaspr in pubspec.yaml.',
+      title: 'Jaspr: Migrate',
+    );
+    if (!accepted) {
+      return;
+    }
+
+    final run = await _runAndShow(['migrate', '--apply'], root);
+    if (run.succeeded) {
+      await context.window.showMessage(
+        'Migrated ${path.basename(root)}. Run dart pub get to fetch the '
+        'new Jaspr version.',
+      );
+    }
+  }
+
   /// What `jaspr build` compiles the server of a server-mode project to;
   /// null when the user cancels.
   Future<String?> _pickServerTarget() async {
@@ -631,3 +670,8 @@ class JasprService {
     return run;
   }
 }
+
+/// Whether the output of `jaspr migrate --dry-run` lists changes to make.
+bool migrationsFound(String output) =>
+    !output.contains('No migrations available') &&
+    !output.contains('No migration changes found');
