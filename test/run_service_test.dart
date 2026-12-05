@@ -1,8 +1,10 @@
 import 'dart:async';
+import 'dart:io';
 
 import 'package:lumide_api/lumide_api.dart';
 import 'package:lumide_jaspr/lumide_jaspr.dart';
 import 'package:lumide_jaspr/src/constants.dart';
+import 'package:path/path.dart' as path;
 import 'package:test/test.dart';
 
 import 'support/fake_host.dart';
@@ -372,6 +374,28 @@ dependencies:
         await sessionsFor([clientDebugPort], target: debugTargetServer),
         isEmpty,
       );
+    });
+  });
+
+  group('logo', () {
+    test('shows in the status bar and run configurations', () async {
+      final host = FakeHost();
+      final harness = RunHarness(host);
+      await harness.init();
+
+      final statusIcon = host.statusBar.iconPaths['jaspr.status'];
+      expect(statusIcon, isNotNull);
+      expect(path.isAbsolute(statusIcon ?? ''), isTrue);
+      expect(File(statusIcon ?? '').existsSync(), isTrue);
+      expect(path.basename(statusIcon ?? ''), 'jaspr_solid.svg');
+
+      expect(host.launch.providerIconPaths['jaspr'], assetIconJasprSolid);
+      for (final configuration in host.launch.configurations.last) {
+        expect(configuration.iconPath, assetIconJaspr);
+        expect(configuration.noTint, isTrue);
+      }
+      expect(File(assetIconJaspr).existsSync(), isTrue);
+      expect(File(assetIconJasprSolid).existsSync(), isTrue);
     });
   });
 }

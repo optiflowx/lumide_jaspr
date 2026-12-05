@@ -123,6 +123,8 @@ Configurations support:
 
 Built for Lumide using the [Jaspr](https://github.com/schultek/jaspr) framework and CLI. Serve/debug workflow and core snippet prefixes adapted from the Jaspr editor tooling by [schultek](https://github.com/schultek). See [NOTICE](NOTICE) for details.
 
+The Jaspr logo in `assets/` comes from the [Jaspr repository](https://github.com/schultek/jaspr/tree/main/assets) (MIT, The Jaspr Authors) and identifies Jaspr in Lumide.
+
 ## License
 
 MIT. See [LICENSE](LICENSE).

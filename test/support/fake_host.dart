@@ -318,6 +318,7 @@ class FakeLaunch implements LumideLaunch {
   final ended = <LumideLaunchEvent>[];
   final configurations = <List<LumideLaunchConfiguration>>[];
   final providers = <String>[];
+  final providerIconPaths = <String, String?>{};
 
   /// When set, reporting the end of a launch fails with it.
   Object? didEndError;
@@ -383,7 +384,10 @@ class FakeLaunch implements LumideLaunch {
     List<Map<String, Object?>> configurationSnippets = const [],
     List<LumideLaunchImportDescriptor> configurationImports = const [],
     int priority = 0,
-  }) async => providers.add(id);
+  }) async {
+    providers.add(id);
+    providerIconPaths[id] = iconPath;
+  }
 
   @override
   dynamic noSuchMethod(Invocation invocation) => null;
@@ -588,6 +592,7 @@ class FakeCommands implements LumideCommands {
 
 class FakeStatusBar implements LumideStatusBar {
   final items = <String, String?>{};
+  final iconPaths = <String, String?>{};
   final hidden = <String>{};
 
   @override
@@ -603,6 +608,7 @@ class FakeStatusBar implements LumideStatusBar {
     int priority = 0,
   }) async {
     items[id] = text;
+    iconPaths[id] = iconPath;
     hidden.remove(id);
   }
 

@@ -13,4 +13,9 @@ Upstream projects and authors:
     https://github.com/schultek/jaspr
     (modules/jaspr-code)
 
+  - Jaspr logo (assets/jaspr.svg and assets/jaspr_solid.svg, from the
+    repository's assets/logo.svg and assets/logo_bw.svg), MIT License,
+    Copyright (c) The Jaspr Authors
+    https://github.com/schultek/jaspr/tree/main/assets
+
 See the LICENSE file for the full MIT text.

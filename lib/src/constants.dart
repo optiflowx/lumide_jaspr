@@ -77,6 +77,10 @@ const String iconWand = 'wand-sparkles';
 const String iconStethoscope = 'stethoscope';
 const String iconUpgrade = 'circle-arrow-up';
 
+// assets
+const String assetIconJaspr = 'assets/jaspr.svg';
+const String assetIconJasprSolid = 'assets/jaspr_solid.svg';
+
 // CLI
 const String minimumJasprVersion = '0.23.0';
 const String scriptSupervise = 'bin/supervise.dart';

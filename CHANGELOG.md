@@ -5,6 +5,7 @@
 - **Jaspr: Clean** can stop runaway processes (`--kill`, macOS and Linux)
 - Restart the app when Lumide asks to reload it; show build progress in the status bar
 - Group the status bar menu, opening it where it was clicked
+- Show the Jaspr logo in the status bar and run configurations
 - Activate for Jaspr projects in subfolders, and for New Project, Doctor and Update CLI without a project
 - Create projects without the deprecated `:auto` modes, streaming `jaspr create`'s output
 - `jtext` snippet uses `.text()`

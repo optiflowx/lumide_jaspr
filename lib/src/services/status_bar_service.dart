@@ -1,5 +1,6 @@
 import 'package:lumide_api/lumide_api.dart';
 import 'package:lumide_jaspr/src/constants.dart';
+import 'package:lumide_jaspr/src/services/plugin_files.dart';
 
 class StatusBarService {
   final LumideContext context;
@@ -15,10 +16,15 @@ class StatusBarService {
   String _text = 'Jaspr';
   String _tooltip = 'Jaspr Tools';
 
+  /// Lumide doesn't resolve a status item's icon against the plugin's
+  /// folder, so it gets the logo's absolute path.
+  late final Future<String?> _iconPath = pluginFile(assetIconJasprSolid);
+
   Future<void> init() async {}
 
   /// Shows the status item when [visible], and removes it otherwise.
   Future<void> setVisible(bool visible) async {
+    final iconPath = await _iconPath;
     if (visible == _isVisible) {
       return;
     }
@@ -33,6 +39,7 @@ class StatusBarService {
     await context.statusBar.createItem(
       id: _statusItemId,
       text: _text,
+      iconPath: iconPath,
       alignment: 'left',
       priority: 20,
       tooltip: _tooltip,

@@ -108,6 +108,7 @@ class RunService {
         LumideLaunchKind.debug,
       ],
       icon: iconGlobe,
+      iconPath: assetIconJasprSolid,
       configurationSchema: 'schemas/launch.schema.json',
       configurationSnippets: const [
         {
@@ -187,6 +188,8 @@ class RunService {
           kinds: const [LumideLaunchKind.run, LumideLaunchKind.debug],
           description: project,
           icon: iconGlobe,
+          iconPath: assetIconJaspr,
+          noTint: true,
           arguments: {
             'canLaunch': true,
             'cwd': project,
@@ -199,6 +202,8 @@ class RunService {
         label: 'Jaspr (release)',
         kinds: [LumideLaunchKind.run, LumideLaunchKind.debug],
         icon: iconGlobe,
+        iconPath: assetIconJaspr,
+        noTint: true,
         arguments: {
           'canLaunch': true,
           'args': ['--release'],
