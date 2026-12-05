@@ -1,6 +1,10 @@
+import 'dart:async';
+
+import 'package:lumide_api/lumide_api.dart';
 import 'package:lumide_jaspr/lumide_jaspr.dart';
 import 'package:test/test.dart';
 
+import 'support/fake_daemon.dart';
 import 'support/fake_host.dart';
 
 /// A [RunService] on a [FakeHost], with the daemon's events fed by hand.
@@ -13,7 +17,7 @@ class RunHarness {
   late final ProjectService projectService = ProjectService(host);
   late final SdkManager sdkManager = SdkManager(host);
   late final StatusBarService statusBarService = StatusBarService(host);
-  late final ServeDaemonService daemonService = ServeDaemonService(
+  late final FakeDaemonService daemonService = FakeDaemonService(
     sdkManager: sdkManager,
     logService: logService,
   );
@@ -135,5 +139,171 @@ void main() {
       expect(harness.output.appends, lessThan(5));
       expect(harness.output.text.toString(), endsWith('line 499\n'));
     });
+  });
+
+  group('launching', () {
+    test('turns away a second launch while the first prepares', () async {
+      final harness = RunHarness();
+      await harness.init();
+
+      await Future.wait([
+        harness.runService.serve(),
+        harness.runService.serve(),
+      ]);
+
+      expect(
+        harness.host.window.messages,
+        contains('Jaspr is already running. Stop it first.'),
+      );
+      expect(harness.daemonService.starts, ['/work']);
+    });
+
+    test('releases the reservation when the daemon fails to start', () async {
+      final harness = RunHarness();
+      await harness.init();
+      harness.daemonService.startError = StateError('no jaspr');
+
+      await harness.runService.serve();
+
+      expect(harness.runService.isRunning, isFalse);
+      expect(harness.host.launch.ended, hasLength(1));
+    });
+
+    test('releases the reservation when there is no project', () async {
+      final harness = RunHarness(FakeHost(files: {}));
+      await harness.init();
+
+      await harness.runService.serve();
+
+      expect(harness.runService.isRunning, isFalse);
+      expect(harness.daemonService.starts, isEmpty);
+    });
+
+    test('runs an imported configuration in its resolved folder', () async {
+      final harness = RunHarness(
+        FakeHost(files: {'/work/apps/web/pubspec.yaml': jasprPubspec}),
+      );
+      await harness.init();
+      final resolution = resolveJasprLaunchSource(
+        const LumideLaunchSourceConfiguration(
+          id: 'web',
+          name: 'Web',
+          providerId: 'jaspr',
+          config: {'cwd': r'${workspaceFolder}/apps/web'},
+        ),
+        projectRoot: '/work',
+      );
+
+      final configuration = resolution.configuration;
+      expect(configuration, isNotNull);
+      await harness.host.launch.launchHandler?.call(
+        LumideLaunchRequest(
+          providerId: 'jaspr',
+          kind: LumideLaunchKind.run,
+          configuration:
+              configuration ??
+              const LumideLaunchConfiguration(
+                id: '',
+                label: '',
+              ),
+        ),
+      );
+
+      expect(harness.daemonService.starts, ['/work/apps/web']);
+    });
+
+    test('stop while the daemon spawns shuts it down', () async {
+      final harness = RunHarness();
+      await harness.init();
+      final spawning = Completer<void>();
+      harness.daemonService.startGate = spawning.future;
+
+      final launch = harness.runService.serve();
+      while (harness.daemonService.startCalls == 0) {
+        await Future<void>.delayed(Duration.zero);
+      }
+      await harness.runService.stop();
+      spawning.complete();
+      await launch;
+      await harness.flush();
+
+      expect(harness.daemonService.shutdowns, 1);
+      expect(harness.runService.isRunning, isFalse);
+    });
+
+    test('stop while preparing cancels the launch', () async {
+      final harness = RunHarness();
+      await harness.init();
+
+      final launch = harness.runService.serve();
+      await harness.runService.stop();
+      await launch;
+
+      expect(harness.daemonService.starts, isEmpty);
+      expect(harness.runService.isRunning, isFalse);
+      expect(harness.host.window.confirmations, isEmpty);
+    });
+
+    test('gives projects with the same folder name their own ids', () async {
+      final harness = RunHarness(
+        FakeHost(
+          files: {
+            '/work/a/site/pubspec.yaml': jasprPubspec,
+            '/work/b/site/pubspec.yaml': jasprPubspec,
+          },
+        ),
+      );
+      await harness.init();
+
+      final ids = [
+        for (final configuration in harness.host.launch.configurations.last)
+          configuration.id,
+      ];
+      expect(ids.toSet(), hasLength(ids.length));
+      expect(ids, containsAll(['jaspr:/work/a/site', 'jaspr:/work/b/site']));
+    });
+
+    test('stops from the launch toolbar without asking', () async {
+      final harness = RunHarness();
+      await harness.init();
+
+      await harness.runService.serve();
+      await harness.host.launch.configureHandler?.call(
+        const LumideLaunchConfigureRequest(
+          providerId: 'jaspr',
+          actionId: 'stop',
+          configuration: LumideLaunchConfiguration(id: 'x', label: 'x'),
+        ),
+      );
+
+      await harness.flush();
+
+      expect(harness.host.window.confirmations, isEmpty);
+      expect(harness.daemonService.shutdowns, 1);
+      expect(harness.runService.isRunning, isFalse);
+    });
+  });
+
+  group('running state', () {
+    for (final line in [
+      '[{"event":"app.started","params":{"appId":"a1"}}]',
+      '[{"event":"client.start","params":{"appId":"a1"}}]',
+      '[{"event":"daemon.log","params":'
+          '{"message":"[CLI] Serving at http://localhost:8080"}}]',
+    ]) {
+      test('is reached from $line', () async {
+        final harness = RunHarness();
+        await harness.init();
+        await harness.runService.serve();
+
+        await harness.daemonPrints(line);
+
+        expect(
+          harness.host.statusBar.items['jaspr.status'],
+          'Jaspr is running',
+        );
+        expect(harness.host.toolbar.items, contains('jaspr.stop'));
+      });
+    }
   });
 }

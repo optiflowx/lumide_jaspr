@@ -58,10 +58,10 @@ class FakeShell implements LumideShell {
   final answers = <String, ProcessResult>{
     'which jaspr': const ProcessResult(
       exitCode: 0,
-      stdout: '/usr/local/bin/jaspr\n',
+      stdout: '/fake/bin/jaspr\n',
       stderr: '',
     ),
-    '/usr/local/bin/jaspr --version': const ProcessResult(
+    '/fake/bin/jaspr --version': const ProcessResult(
       exitCode: 0,
       stdout: '0.23.5\n',
       stderr: '',

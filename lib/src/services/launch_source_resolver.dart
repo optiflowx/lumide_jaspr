@@ -37,7 +37,7 @@ LumideLaunchResolution resolveJasprLaunchSource(
       icon: iconGlobe,
       arguments: {
         'canLaunch': true,
-        'cwd': cwd ?? projectRoot,
+        'cwd': resolvedCwd,
         if (args.isNotEmpty) 'args': args,
         if (env.isNotEmpty) 'env': env,
         'targetLabel': source.name,

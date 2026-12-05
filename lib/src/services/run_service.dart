@@ -40,6 +40,10 @@ class RunService {
   bool _isRunning = false;
   bool get isRunning => _isRunning;
 
+  /// Set when Stop arrives while a launch is still preparing, before the
+  /// daemon starts.
+  bool _launchCancelled = false;
+
   _JasprLaunchMode? _launchMode;
   LumideLaunchKind? _activeLaunchKind;
   String? _activeLaunchConfigurationId;
@@ -144,7 +148,7 @@ class RunService {
     return [
       for (final project in projects)
         LumideLaunchConfiguration(
-          id: 'jaspr:${path.basename(project)}',
+          id: 'jaspr:$project',
           label: path.basename(project),
           kinds: const [LumideLaunchKind.run, LumideLaunchKind.debug],
           description: project,
@@ -197,7 +201,7 @@ class RunService {
     // (same pattern as lumide_flutter).
     switch (request.actionId) {
       case 'stop':
-        await stop();
+        await stop(confirm: false);
         return request.configuration;
       default:
         return request.configuration;
@@ -235,7 +239,32 @@ class RunService {
       return;
     }
 
-    if (!await jasprService.ensureCliReady()) return;
+    // Reserved before the first await, so a second launch arriving in the
+    // meantime is turned away instead of starting another daemon.
+    _isRunning = true;
+    _launchCancelled = false;
+    var launched = false;
+    try {
+      launched = await _launch(
+        mode: mode,
+        configuration: configuration,
+        launchKind: launchKind,
+      );
+    } finally {
+      if (!launched) {
+        _isRunning = false;
+      }
+    }
+  }
+
+  /// Starts the daemon for a launch reserved by [_start]. Returns whether
+  /// it started; the reservation is released otherwise.
+  Future<bool> _launch({
+    required _JasprLaunchMode mode,
+    LumideLaunchConfiguration? configuration,
+    LumideLaunchKind? launchKind,
+  }) async {
+    if (!await jasprService.ensureCliReady()) return false;
 
     String cwd;
     List<String> args = const [];
@@ -265,14 +294,14 @@ class RunService {
             'No Jaspr project found in the workspace.',
             type: MessageType.error,
           );
-          return;
+          return false;
         }
         if (!await projectService.isJasprProject(cwd)) {
           await context.window.showMessage(
             'The current project does not appear to be a Jaspr project.',
             type: MessageType.error,
           );
-          return;
+          return false;
         }
       } else if (projects.length == 1) {
         cwd = projects.first;
@@ -284,7 +313,7 @@ class RunService {
           ],
           placeholder: 'Select Jaspr project to serve',
         );
-        if (picked?.payload == null) return;
+        if (picked?.payload == null) return false;
         cwd = picked!.payload.toString();
       }
       _runName = 'Jaspr';
@@ -302,7 +331,6 @@ class RunService {
             ? LumideLaunchKind.debug
             : LumideLaunchKind.run);
     _runId = DateTime.now().millisecondsSinceEpoch;
-    _isRunning = true;
 
     await _output?.close();
     await _channel?.clear();
@@ -320,22 +348,37 @@ class RunService {
     );
     await context.launch.didStart(event);
 
+    if (_launchCancelled) {
+      _writeLine('Stopped before Jaspr started.');
+      await statusBarService.setStopped();
+      await context.launch.didEnd(event);
+      _activeLaunchKind = null;
+      _activeLaunchConfigurationId = null;
+      return false;
+    }
+
     try {
       await daemonService.start(
         workingDirectory: cwd,
         args: args,
         environment: env.isEmpty ? null : env,
       );
+      if (_launchCancelled) {
+        await daemonService.shutdown();
+      }
+      return true;
     } catch (e, st) {
       logService.error('Failed to start jaspr daemon', e, st);
       _writeLine('Failed to start: $e');
       await statusBarService.setFailed();
-      _isRunning = false;
       await context.launch.didEnd(event);
+      _activeLaunchKind = null;
+      _activeLaunchConfigurationId = null;
       await context.window.showMessage(
         'Failed to start Jaspr: $e',
         type: MessageType.error,
       );
+      return false;
     }
   }
 
@@ -345,6 +388,9 @@ class RunService {
         final message = event.params['message']?.toString() ?? '';
         final cleaned = message.replaceAll(r'\033', '\x1b');
         _writeLine(cleaned);
+        if (announcesServing(message)) {
+          await _markRunning();
+        }
       case 'server.log':
         // Server errors also arrive as a formatted daemon.log.
         final level = event.params['level']?.toString();
@@ -354,8 +400,7 @@ class RunService {
       case 'client.log' || 'app.log':
         _writeLine(event.params['log']?.toString() ?? '');
       case 'server.started':
-        await statusBarService.setRunning();
-        await _maybeRegisterToolbar();
+        await _markRunning();
         if (_launchMode == _JasprLaunchMode.debug) {
           final uri = event.params['vmServiceUri']?.toString();
           if (uri != null && uri.isNotEmpty) {
@@ -385,16 +430,27 @@ class RunService {
         if (appId != null) {
           await debugSessionService.endSessionByAppId(appId);
         }
+      // Release runs have no VM service, and client-only projects no server,
+      // so server.started may never come.
+      case 'client.start' || 'app.started':
+        await _markRunning();
       case 'daemon.connected' ||
-          'client.start' ||
           'client.progress' ||
-          'app.started' ||
           'app.progress' ||
           JasprDaemonEvent.response:
         break;
       default:
         logService.info('Unhandled daemon event: ${event.name}');
     }
+  }
+
+  Future<void> _markRunning() async {
+    if (!_isRunning) {
+      return;
+    }
+
+    await statusBarService.setRunning();
+    await _maybeRegisterToolbar();
   }
 
   void _writeLine(String line) {
@@ -442,6 +498,12 @@ class RunService {
         'No Jaspr process is running.',
         type: MessageType.warning,
       );
+      return;
+    }
+
+    final isPreparing = _isRunning && !daemonService.isRunning;
+    if (isPreparing) {
+      _launchCancelled = true;
       return;
     }
 
@@ -496,3 +558,9 @@ class RunService {
     _channel = null;
   }
 }
+
+/// Whether a `daemon.log` [message] says the site is being served, the only
+/// sign of a release run of a server-mode project, which reports no VM
+/// service.
+bool announcesServing(String message) =>
+    message.contains('Serving at http') || message.contains('Server started.');

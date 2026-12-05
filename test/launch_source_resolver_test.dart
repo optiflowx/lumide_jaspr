@@ -49,15 +49,46 @@ void main() {
             'args': ['--release'],
           },
         ),
-        projectRoot: r'C:\work\demo',
+        projectRoot: '/work/demo',
       );
 
       expect(resolution.configuration, isNotNull);
       expect(resolution.configuration!.arguments['args'], ['--release']);
       expect(
         resolution.configuration!.arguments['cwd'],
-        r'${workspaceFolder}/apps/web',
+        '/work/demo/apps/web',
       );
+    });
+
+    test('resolves a relative cwd against the project root', () {
+      final resolution = resolveJasprLaunchSource(
+        const LumideLaunchSourceConfiguration(
+          id: 'site',
+          name: 'Site',
+          providerId: launchProviderJaspr,
+          config: {'cwd': 'apps/web'},
+        ),
+        projectRoot: '/work/demo',
+      );
+
+      expect(
+        resolution.configuration!.arguments['cwd'],
+        '/work/demo/apps/web',
+      );
+    });
+
+    test('uses the project root without a cwd', () {
+      final resolution = resolveJasprLaunchSource(
+        const LumideLaunchSourceConfiguration(
+          id: 'site',
+          name: 'Site',
+          providerId: launchProviderJaspr,
+          config: {},
+        ),
+        projectRoot: '/work/demo',
+      );
+
+      expect(resolution.configuration!.arguments['cwd'], '/work/demo');
     });
   });
 }
