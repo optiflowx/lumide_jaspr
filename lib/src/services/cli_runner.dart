@@ -55,7 +55,7 @@ class CliRunner {
 
   Future<CliRun> run(
     List<String> args, {
-    required String workingDirectory,
+    required String? workingDirectory,
     required LumideOutputChannel output,
   }) async {
     final command = await sdkManager.getJasprCommand();

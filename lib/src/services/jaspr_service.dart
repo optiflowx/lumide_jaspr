@@ -191,8 +191,26 @@ class JasprService {
 
   Future<void> doctor([String? projectRoot]) async {
     if (!await ensureCliReady()) return;
-    final root = projectRoot ?? await projectService.getProjectRoot();
+    final root = projectRoot ?? await _doctorDirectory();
     await _runAndShow(['doctor'], root);
+  }
+
+  /// Where Doctor runs: in a Jaspr project, to report on it too, or, as
+  /// Doctor checks the tools without one, wherever Lumide starts it when
+  /// no workspace is open.
+  Future<String?> _doctorDirectory() async {
+    try {
+      return await projectService.getProjectRoot();
+    } on JasprProjectException {
+      // No project at the workspace root.
+    }
+
+    try {
+      final projects = await projectService.findAllJasprProjects();
+      return projects.firstOrNull;
+    } catch (_) {
+      return null;
+    }
   }
 
   Future<void> clean([String? projectRoot]) async {
@@ -486,7 +504,7 @@ class JasprService {
     return null;
   }
 
-  Future<void> _runAndShow(List<String> args, String workingDirectory) async {
+  Future<void> _runAndShow(List<String> args, String? workingDirectory) async {
     final channel = await _channel();
     await channel.show();
     await channel.append('> jaspr ${args.join(' ')}\n');

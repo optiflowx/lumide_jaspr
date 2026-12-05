@@ -7,10 +7,13 @@ publisher: pryspace
 
 activation_events:
   - 'workspaceContains:pubspec.yaml'
+  - 'workspaceContains:**/pubspec.yaml'
   - 'onProjectTemplate:jaspr.static'
   - 'onProjectTemplate:jaspr.server'
   - 'onProjectTemplate:jaspr.client'
   - 'onProjectTemplate:jaspr.docs'
+  - 'onCommand:jaspr.create'
+  - 'onCommand:jaspr.doctor'
 
 permissions:
   - fileSystem:

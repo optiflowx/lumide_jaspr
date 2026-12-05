@@ -37,6 +37,23 @@ void main() {
     }
   });
 
+  test('commands that need no project start the plugin', () {
+    expect(
+      manifest.activationEvents,
+      containsAll([
+        'onCommand:$cmdJasprCreate',
+        'onCommand:$cmdJasprDoctor',
+      ]),
+    );
+  });
+
+  test('a Jaspr project in a subfolder starts the plugin', () {
+    expect(
+      manifest.activationEvents,
+      contains('workspaceContains:**/pubspec.yaml'),
+    );
+  });
+
   test('plugin.yaml declares the project templates the code creates', () {
     expect(
       [for (final template in manifest.projectTemplates) template.id],
