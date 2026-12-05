@@ -34,6 +34,18 @@ configuration:
     description: >
       When saving a .dart file in a Jaspr project, automatically add missing
       imports for jaspr, jaspr/dom, jaspr/client, jaspr/server, jaspr_router, and related packages.
+  - key: jaspr.debugTarget
+    type: string
+    default: 'auto'
+    enum:
+      - 'auto'
+      - 'server'
+      - 'client'
+    title: 'Debug Target'
+    description: >
+      What Jaspr: Debug attaches to. Lumide debugs one session at a time, so
+      only one is attached: auto picks the server, or the browser app when
+      the project has no server; server and client always pick that one.
   - key: jaspr.removeUnusedImportsOnSave
     type: boolean
     default: false

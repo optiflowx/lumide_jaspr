@@ -401,7 +401,7 @@ class FakeDebug implements LumideDebug {
       endedSessions.add(sessionId);
 
   @override
-  dynamic noSuchMethod(Invocation invocation) => null;
+  dynamic noSuchMethod(Invocation invocation) => Future<void>.value();
 }
 
 /// An editor holding [buffers], the unsaved text of open documents by path.

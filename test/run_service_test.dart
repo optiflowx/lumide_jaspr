@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:lumide_api/lumide_api.dart';
 import 'package:lumide_jaspr/lumide_jaspr.dart';
+import 'package:lumide_jaspr/src/constants.dart';
 import 'package:test/test.dart';
 
 import 'support/fake_host.dart';
@@ -318,6 +319,59 @@ dependencies:
 
       expect(host.launch.configurations.last, isEmpty);
       expect(host.statusBar.items, isNot(contains('jaspr.status')));
+    });
+  });
+
+  group('debug target', () {
+    // Nothing listens on port 9, so attaching fails fast; what counts is
+    // which sessions are started.
+    const serverStarted =
+        '[{"event":"server.started","params":'
+        '{"vmServiceUri":"http://127.0.0.1:9/abc=/"}}]';
+    const clientDebugPort =
+        '[{"event":"client.debugPort","params":'
+        '{"appId":"a1","wsUri":"ws://127.0.0.1:9/def="}}]';
+
+    Future<List<String>> sessionsFor(
+      List<String> lines, {
+      String? target,
+    }) async {
+      final harness = RunHarness();
+      harness.host.workspace.settings[confDebugTarget] = target;
+      await harness.init();
+      await harness.runService.debug();
+
+      for (final line in lines) {
+        await harness.daemonPrints(line);
+      }
+      return [for (final session in harness.host.debug.sessions) session.name];
+    }
+
+    test('attaches only to the server by default', () async {
+      expect(await sessionsFor([serverStarted, clientDebugPort]), [
+        'Server | Jaspr',
+      ]);
+    });
+
+    test('attaches to the client when there is no server', () async {
+      expect(await sessionsFor([clientDebugPort]), ['Client | Jaspr']);
+    });
+
+    test('attaches only to the client when chosen', () async {
+      expect(
+        await sessionsFor([
+          serverStarted,
+          clientDebugPort,
+        ], target: debugTargetClient),
+        ['Client | Jaspr'],
+      );
+    });
+
+    test('never attaches to the client when the server is chosen', () async {
+      expect(
+        await sessionsFor([clientDebugPort], target: debugTargetServer),
+        isEmpty,
+      );
     });
   });
 }

@@ -21,6 +21,11 @@ const String confAutoImportOnSave = 'jaspr.autoImportOnSave';
 const bool defaultAutoImportOnSave = false;
 const String confRemoveUnusedImportsOnSave = 'jaspr.removeUnusedImportsOnSave';
 const bool defaultRemoveUnusedImportsOnSave = false;
+const String confDebugTarget = 'jaspr.debugTarget';
+const String debugTargetAuto = 'auto';
+const String debugTargetServer = 'server';
+const String debugTargetClient = 'client';
+const String defaultDebugTarget = debugTargetAuto;
 
 // output
 const String channelJaspr = 'Jaspr';

@@ -57,6 +57,7 @@ Recommended companion: load [`lumide_dart`](../lumide_dart) for language-level s
 | `jaspr.logEntryLimit` | `5000` | Max lines in the Jaspr output channel |
 | `jaspr.autoImportOnSave` | `false` | Sync Jaspr imports when saving `.dart` files |
 | `jaspr.removeUnusedImportsOnSave` | `false` | With auto-import on save, also drop unused managed Jaspr imports |
+| `jaspr.debugTarget` | `auto` | What Debug attaches to: `auto` (the server, or the browser app without one), `server` or `client` |
 
 ## Imports
 

@@ -50,6 +50,13 @@ class RunService {
   String? _runName;
   int _runId = 0;
 
+  /// What a debug run attaches to ([confDebugTarget]). Lumide shows one
+  /// debug session at a time, so a run attaches to one target only.
+  String _debugTarget = defaultDebugTarget;
+
+  /// Whether the daemon reported a server VM service in this run.
+  bool _serverReported = false;
+
   Future<void> init() async {
     final logLimit =
         await context.workspace.getConfiguration(confLogEntryLimit) as int? ??
@@ -401,6 +408,8 @@ class RunService {
             ? LumideLaunchKind.debug
             : LumideLaunchKind.run);
     _runId = DateTime.now().millisecondsSinceEpoch;
+    _serverReported = false;
+    _debugTarget = await _readDebugTarget(cwd);
 
     await _output?.close();
     await _channel?.clear();
@@ -471,7 +480,9 @@ class RunService {
         _writeLine(event.params['log']?.toString() ?? '');
       case 'server.started':
         await _markRunning();
-        if (_launchMode == _JasprLaunchMode.debug) {
+        _serverReported = true;
+        if (_launchMode == _JasprLaunchMode.debug &&
+            _debugTarget != debugTargetClient) {
           final uri = event.params['vmServiceUri']?.toString();
           if (uri != null && uri.isNotEmpty) {
             await debugSessionService.attachSession(
@@ -483,7 +494,7 @@ class RunService {
         }
       case 'client.debugPort':
         await statusBarService.setRunning();
-        if (_launchMode == _JasprLaunchMode.debug) {
+        if (_launchMode == _JasprLaunchMode.debug && _debugsClient) {
           final uri = event.params['wsUri']?.toString();
           final appId = event.params['appId']?.toString();
           if (uri != null && uri.isNotEmpty) {
@@ -511,6 +522,34 @@ class RunService {
         break;
       default:
         logService.info('Unhandled daemon event: ${event.name}');
+    }
+  }
+
+  /// Whether a client that just connected gets the debug session: with the
+  /// client chosen, or by default when the run has no server, and only
+  /// while no other client holds it.
+  bool get _debugsClient {
+    final targetsClient = switch (_debugTarget) {
+      debugTargetClient => true,
+      debugTargetServer => false,
+      _ => !_serverReported,
+    };
+    return targetsClient && !debugSessionService.hasSessions;
+  }
+
+  Future<String> _readDebugTarget(String projectRoot) async {
+    try {
+      final value = await context.workspace.getConfiguration(
+        confDebugTarget,
+        scope: Uri.directory(projectRoot).toString(),
+      );
+      return switch (value) {
+        debugTargetServer => debugTargetServer,
+        debugTargetClient => debugTargetClient,
+        _ => defaultDebugTarget,
+      };
+    } catch (_) {
+      return defaultDebugTarget;
     }
   }
 
