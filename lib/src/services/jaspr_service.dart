@@ -5,6 +5,7 @@ import 'package:lumide_api/lumide_api.dart';
 import 'package:lumide_jaspr/src/constants.dart';
 import 'package:lumide_jaspr/src/services/cli_runner.dart';
 import 'package:lumide_jaspr/src/services/log_service.dart';
+import 'package:lumide_jaspr/src/services/menu_position.dart';
 import 'package:lumide_jaspr/src/services/process_hub.dart';
 import 'package:lumide_jaspr/src/services/project_service.dart';
 import 'package:lumide_jaspr/src/services/sdk_manager.dart';
@@ -79,9 +80,8 @@ class JasprService {
 
   LumideOutputChannel? _toolsChannel;
 
-  Future<void> Function()? onServe;
-  Future<void> Function()? onDebug;
-  Future<void> Function()? onStop;
+  /// Whether Jaspr is serving, for the tools menu.
+  bool Function()? isRunning;
 
   JasprService(
     this.context,
@@ -220,10 +220,10 @@ class JasprService {
     }
   }
 
-  Future<void> clean([String? projectRoot]) async {
+  Future<void> clean([String? projectRoot, Map<String, int>? position]) async {
     if (!await ensureCliReady()) return;
     final root = projectRoot ?? await projectService.getProjectRoot();
-    final stopRunaways = await _askToStopRunawayProcesses();
+    final stopRunaways = await _askToStopRunawayProcesses(position);
     if (stopRunaways == null) {
       return;
     }
@@ -233,7 +233,9 @@ class JasprService {
 
   /// Whether Clean also stops processes left on Jaspr's dev ports, such as
   /// a server that outlived its `jaspr serve`; null when the user cancels.
-  Future<bool?> _askToStopRunawayProcesses() async {
+  Future<bool?> _askToStopRunawayProcesses(
+    Map<String, int>? position,
+  ) async {
     if (!canStopRunawayProcesses) {
       return false;
     }
@@ -254,6 +256,7 @@ class JasprService {
         ),
       ],
       placeholder: 'Jaspr: Clean',
+      position: position,
     );
     return switch (choice?.payload) {
       final bool stop => stop,
@@ -266,7 +269,11 @@ class JasprService {
   /// server mode, what to compile the server to.
   Future<void> build([Map<String, dynamic>? args]) async {
     if (!await ensureCliReady()) return;
-    final root = await pickJasprProject('Select the Jaspr project to build');
+    final position = positionOf(args);
+    final root = await pickJasprProject(
+      'Select the Jaspr project to build',
+      position: position,
+    );
     if (root == null) {
       return;
     }
@@ -285,13 +292,14 @@ class JasprService {
         ),
       ],
       placeholder: 'Compile the browser code to',
+      position: position,
     );
     if (compiler == null) {
       return;
     }
 
     final serverTarget = switch (await projectService.jasprMode(root)) {
-      'server' => await _pickServerTarget(),
+      'server' => await _pickServerTarget(position),
       _ => '',
     };
     if (serverTarget == null) {
@@ -315,7 +323,10 @@ class JasprService {
   /// user agrees.
   Future<void> migrate([Map<String, dynamic>? args]) async {
     if (!await ensureCliReady()) return;
-    final root = await pickJasprProject('Select the Jaspr project to migrate');
+    final root = await pickJasprProject(
+      'Select the Jaspr project to migrate',
+      position: positionOf(args),
+    );
     if (root == null) {
       return;
     }
@@ -398,7 +409,7 @@ class JasprService {
 
   /// What `jaspr build` compiles the server of a server-mode project to;
   /// null when the user cancels.
-  Future<String?> _pickServerTarget() async {
+  Future<String?> _pickServerTarget(Map<String, int>? position) async {
     final target = await context.window.showQuickPick(
       const [
         QuickPickItem(
@@ -421,13 +432,17 @@ class JasprService {
         ),
       ],
       placeholder: 'Compile the server to',
+      position: position,
     );
     return target?.payload?.toString();
   }
 
   /// The Jaspr project to run a tool in: the only one, or the one the user
   /// picks; null when the user cancels.
-  Future<String?> pickJasprProject(String placeholder) async {
+  Future<String?> pickJasprProject(
+    String placeholder, {
+    Map<String, int>? position,
+  }) async {
     final projects = await projectService.findAllJasprProjects();
     switch (projects) {
       case []:
@@ -448,6 +463,7 @@ class JasprService {
           ),
       ],
       placeholder: placeholder,
+      position: position,
     );
     return picked?.payload?.toString();
   }
@@ -476,7 +492,7 @@ class JasprService {
 
   Future<void> cleanForContext(Map<String, dynamic>? args) async {
     final root = await projectService.projectRootFromMenuContext(args);
-    await clean(root);
+    await clean(root, positionOf(args));
   }
 
   Future<void> createForContext(Map<String, dynamic>? args) async {
@@ -484,34 +500,66 @@ class JasprService {
     await create(defaultParent: folder);
   }
 
-  Future<void> showToolsMenu([Map<String, dynamic>? args]) async {
-    final choice = await context.window.showQuickPick(
-      [
-        const QuickPickItem(label: 'Serve', payload: 'serve'),
-        const QuickPickItem(label: 'Debug', payload: 'debug'),
-        const QuickPickItem(label: 'Stop', payload: 'stop'),
-        const QuickPickItem(label: 'New Project', payload: 'create'),
-        const QuickPickItem(label: 'Doctor', payload: 'doctor'),
-        const QuickPickItem(label: 'Clean', payload: 'clean'),
-      ],
-      placeholder: 'Jaspr Tools',
-    );
+  static const _divider = QuickPickItem(label: '', isSeparator: true);
 
-    switch (choice?.payload?.toString()) {
-      case 'serve':
-        await onServe?.call();
-      case 'debug':
-        await onDebug?.call();
-      case 'stop':
-        await onStop?.call();
-      case 'create':
-        await create();
-      case 'doctor':
-        await doctor();
-      case 'clean':
-        await clean();
+  /// The Jaspr tools as one quick pick, opened from the status bar where
+  /// it was clicked. The chosen command opens its own pickers there too.
+  Future<void> showToolsMenu([Map<String, dynamic>? args]) async {
+    final position = positionOf(args);
+    final selected = await context.window.showQuickPick(
+      toolsMenuItems(isRunning: isRunning?.call() ?? false),
+      placeholder: 'Jaspr Tools',
+      position: position,
+    );
+    final command = selected?.payload;
+    if (command is! String) {
+      return;
     }
+
+    await context.commands.executeCommand(
+      command,
+      switch (position) {
+        final position? => {'position': position},
+        null => null,
+      },
+    );
   }
+
+  /// The items of [showToolsMenu], in groups between dividers.
+  static List<QuickPickItem> toolsMenuItems({required bool isRunning}) {
+    final groups = [
+      if (isRunning)
+        [
+          _menuItem(cmdJasprStop, iconStop),
+          _menuItem(cmdJasprOpenInBrowser, iconExternalLink),
+        ]
+      else
+        [_menuItem(cmdJasprServe, iconPlay), _menuItem(cmdJasprDebug, iconBug)],
+      [
+        _menuItem(cmdJasprBuild, iconHammer),
+        _menuItem(cmdJasprClean, iconTrash),
+        _menuItem(cmdJasprMigrate, iconWand),
+      ],
+      [
+        _menuItem(cmdJasprDoctor, iconStethoscope),
+        _menuItem(cmdJasprUpdate, iconUpgrade),
+      ],
+    ];
+
+    return [
+      for (final (index, group) in groups.indexed) ...[
+        if (index > 0) _divider,
+        ...group,
+      ],
+    ];
+  }
+
+  static QuickPickItem _menuItem(String command, String icon) =>
+      QuickPickItem(
+        label: shortCommandTitle(command),
+        payload: command,
+        icon: icon,
+      );
 
   Future<void> create({String? defaultParent}) async {
     if (!await ensureCliReady()) return;

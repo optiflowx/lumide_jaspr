@@ -63,6 +63,9 @@ class RunService {
   /// Whether Lumide was told the run's VM service.
   bool _attachReported = false;
 
+  /// The address the site is served at, once the daemon says.
+  String? _servedUrl;
+
   Future<void> init() async {
     final logLimit =
         await context.workspace.getConfiguration(confLogEntryLimit) as int? ??
@@ -302,18 +305,36 @@ class RunService {
     }
   }
 
-  Future<void> serve() async {
-    await _start(mode: _JasprLaunchMode.run);
+  /// Serves a Jaspr project; a project picker opens at [position].
+  Future<void> serve({Map<String, int>? position}) async {
+    await _start(mode: _JasprLaunchMode.run, position: position);
   }
 
-  Future<void> debug() async {
-    await _start(mode: _JasprLaunchMode.debug);
+  /// Serves a Jaspr project with the debugger attached; a project picker
+  /// opens at [position].
+  Future<void> debug({Map<String, int>? position}) async {
+    await _start(mode: _JasprLaunchMode.debug, position: position);
+  }
+
+  /// Opens the site being served in the browser.
+  Future<void> openInBrowser() async {
+    final url = _servedUrl;
+    if (!_isRunning || url == null) {
+      await context.window.showMessage(
+        'Jaspr is not serving a site yet.',
+        type: MessageType.warning,
+      );
+      return;
+    }
+
+    await context.window.openUrl(url);
   }
 
   Future<void> _start({
     required _JasprLaunchMode mode,
     LumideLaunchConfiguration? configuration,
     LumideLaunchKind? launchKind,
+    Map<String, int>? position,
   }) async {
     if (_isRunning) {
       await context.window.showMessage(
@@ -333,6 +354,7 @@ class RunService {
         mode: mode,
         configuration: configuration,
         launchKind: launchKind,
+        position: position,
       );
     } finally {
       if (!launched) {
@@ -347,6 +369,7 @@ class RunService {
     required _JasprLaunchMode mode,
     LumideLaunchConfiguration? configuration,
     LumideLaunchKind? launchKind,
+    Map<String, int>? position,
   }) async {
     if (!await jasprService.ensureCliReady()) return false;
 
@@ -396,6 +419,7 @@ class RunService {
               QuickPickItem(label: path.basename(p), payload: p, detail: p),
           ],
           placeholder: 'Select Jaspr project to serve',
+          position: position,
         );
         if (picked?.payload == null) return false;
         cwd = picked!.payload.toString();
@@ -418,6 +442,7 @@ class RunService {
     _serverReported = false;
     _appIds.clear();
     _attachReported = false;
+    _servedUrl = null;
     _debugTarget = await _readDebugTarget(cwd);
 
     await _output?.close();
@@ -476,6 +501,7 @@ class RunService {
         final message = event.params['message']?.toString() ?? '';
         final cleaned = message.replaceAll(r'\033', '\x1b');
         _writeLine(cleaned);
+        _servedUrl ??= servedUrlOf(cleaned);
         if (announcesServing(message)) {
           await _markRunning();
         }
@@ -803,3 +829,13 @@ class RunService {
 /// service.
 bool announcesServing(String message) =>
     message.contains('Serving at http') || message.contains('Server started.');
+
+/// The address in a `daemon.log` [message] such as `Serving at
+/// http://localhost:8080`; null when it names none.
+String? servedUrlOf(String message) {
+  if (!message.contains('Serving at http')) {
+    return null;
+  }
+
+  return RegExp(r'https?://[^\s\x1b]+').firstMatch(message)?.group(0);
+}

@@ -68,10 +68,7 @@ class JasprPlugin extends LumidePlugin {
       logService,
     );
 
-    jasprService
-      ..onServe = runService.serve
-      ..onDebug = runService.debug
-      ..onStop = runService.stop;
+    jasprService.isRunning = () => runService.isRunning;
 
     await runService.init();
     await statusBarService.init();
@@ -90,11 +87,12 @@ class JasprPlugin extends LumidePlugin {
   Future<void> _registerCommands(LumideContext context) async {
     final actions = <String, _CommandAction>{
       cmdJasprDoctor: ([args]) => jasprService.doctor(),
-      cmdJasprClean: ([args]) => jasprService.clean(),
+      cmdJasprClean: ([args]) => jasprService.clean(null, positionOf(args)),
       cmdJasprCreate: ([args]) => jasprService.create(),
-      cmdJasprServe: ([args]) => runService.serve(),
-      cmdJasprDebug: ([args]) => runService.debug(),
+      cmdJasprServe: ([args]) => runService.serve(position: positionOf(args)),
+      cmdJasprDebug: ([args]) => runService.debug(position: positionOf(args)),
       cmdJasprStop: ([args]) => runService.stop(),
+      cmdJasprOpenInBrowser: ([args]) => runService.openInBrowser(),
       cmdJasprBuild: jasprService.build,
       cmdJasprMigrate: jasprService.migrate,
       cmdJasprConvertHtml: jasprService.convertHtml,

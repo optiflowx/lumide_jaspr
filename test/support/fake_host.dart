@@ -177,6 +177,14 @@ class FakeWindow implements LumideWindow {
   /// The folder the open folder dialog answers.
   String? folder;
 
+  final openedUrls = <String>[];
+
+  @override
+  Future<bool> openUrl(String url) async {
+    openedUrls.add(url);
+    return true;
+  }
+
   @override
   Future<String?> showInputBox({
     String? prompt,
@@ -524,6 +532,7 @@ class FakeEditor implements LumideEditor {
 
 class FakeCommands implements LumideCommands {
   final executed = <String>[];
+  final executedArgs = <Map<String, dynamic>?>[];
 
   /// Runs when a command is executed, such as saving the active editor.
   void Function(String id)? onExecute;
@@ -531,6 +540,7 @@ class FakeCommands implements LumideCommands {
   @override
   Future<bool> executeCommand(String id, [Map<String, dynamic>? args]) async {
     executed.add(id);
+    executedArgs.add(args);
     onExecute?.call(id);
     return true;
   }

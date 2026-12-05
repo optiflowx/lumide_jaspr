@@ -14,6 +14,7 @@ const String cmdJasprBuild = 'jaspr.build';
 const String cmdJasprMigrate = 'jaspr.migrate';
 const String cmdJasprConvertHtml = 'jaspr.convertHtml';
 const String cmdJasprUpdate = 'jaspr.update';
+const String cmdJasprOpenInBrowser = 'jaspr.openInBrowser';
 
 /// Every command's title, as `plugin.yaml` lists it.
 const Map<String, String> jasprCommandTitles = {
@@ -22,6 +23,7 @@ const Map<String, String> jasprCommandTitles = {
   cmdJasprCreate: 'Jaspr: New Project',
   cmdJasprServe: 'Jaspr: Serve',
   cmdJasprStop: 'Jaspr: Stop',
+  cmdJasprOpenInBrowser: 'Jaspr: Open in Browser',
   cmdJasprDebug: 'Jaspr: Debug',
   cmdJasprBuild: 'Jaspr: Build',
   cmdJasprMigrate: 'Jaspr: Migrate',
@@ -36,6 +38,11 @@ const Map<String, String> jasprCommandTitles = {
 
 /// The title of command [id].
 String commandTitle(String id) => jasprCommandTitles[id] ?? id;
+
+/// The title of command [id] without its `Jaspr: ` prefix, for the Jaspr
+/// menu.
+String shortCommandTitle(String id) =>
+    commandTitle(id).replaceFirst('Jaspr: ', '');
 
 const String launchProviderJaspr = 'jaspr';
 const String launchConfigCurrent = 'current';
@@ -63,6 +70,12 @@ const String iconBug = 'bug';
 const String iconStop = 'stop';
 const String iconGlobe = 'globe';
 const String iconTerminal = 'terminal';
+const String iconExternalLink = 'external-link';
+const String iconHammer = 'hammer';
+const String iconTrash = 'trash';
+const String iconWand = 'wand-sparkles';
+const String iconStethoscope = 'stethoscope';
+const String iconUpgrade = 'circle-arrow-up';
 
 // CLI
 const String minimumJasprVersion = '0.23.0';

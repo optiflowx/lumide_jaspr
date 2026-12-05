@@ -6,6 +6,7 @@ export 'package:lumide_jaspr/src/services/jaspr_service.dart';
 export 'package:lumide_jaspr/src/services/launch_source_resolver.dart';
 export 'package:lumide_jaspr/src/services/line_buffer.dart';
 export 'package:lumide_jaspr/src/services/log_service.dart';
+export 'package:lumide_jaspr/src/services/menu_position.dart';
 export 'package:lumide_jaspr/src/services/output_writer.dart';
 export 'package:lumide_jaspr/src/services/plugin_files.dart';
 export 'package:lumide_jaspr/src/services/process_hub.dart';

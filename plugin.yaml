@@ -160,6 +160,9 @@ contributes:
     - id: jaspr.debug
       title: 'Jaspr: Debug'
       category: 'Jaspr'
+    - id: jaspr.openInBrowser
+      title: 'Jaspr: Open in Browser'
+      category: 'Jaspr'
     - id: jaspr.build
       title: 'Jaspr: Build'
       category: 'Jaspr'
