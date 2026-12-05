@@ -18,9 +18,9 @@ const String launchConfigCurrent = 'current';
 const String confLogEntryLimit = 'jaspr.logEntryLimit';
 const int defaultLogEntryLimit = 5000;
 const String confAutoImportOnSave = 'jaspr.autoImportOnSave';
-const bool defaultAutoImportOnSave = true;
+const bool defaultAutoImportOnSave = false;
 const String confRemoveUnusedImportsOnSave = 'jaspr.removeUnusedImportsOnSave';
-const bool defaultRemoveUnusedImportsOnSave = true;
+const bool defaultRemoveUnusedImportsOnSave = false;
 
 // output
 const String channelJaspr = 'Jaspr';

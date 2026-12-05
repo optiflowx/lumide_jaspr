@@ -55,23 +55,23 @@ Recommended companion: load [`lumide_dart`](../lumide_dart) for language-level s
 | Key | Default | Description |
 | --- | --- | --- |
 | `jaspr.logEntryLimit` | `5000` | Max lines in the Jaspr output channel |
-| `jaspr.autoImportOnSave` | `true` | Sync Jaspr imports when saving `.dart` files |
-| `jaspr.removeUnusedImportsOnSave` | `true` | With auto-import on save, also drop unused managed Jaspr imports |
+| `jaspr.autoImportOnSave` | `false` | Sync Jaspr imports when saving `.dart` files |
+| `jaspr.removeUnusedImportsOnSave` | `false` | With auto-import on save, also drop unused managed Jaspr imports |
 
 ## Imports
 
 ### Snippet / save assist (this plugin)
 
-Text snippets do not go through Dart completion, so they do not trigger LSP auto-import. After inserting a snippet (or when symbols change), **save** the file or run **Jaspr: Ensure Imports**.
+Text snippets do not go through Dart completion, so they do not trigger LSP auto-import. After inserting a snippet (or when symbols change), run **Jaspr: Ensure Imports**, or turn on `jaspr.autoImportOnSave` to sync on **save**. Markers in comments and strings are ignored, and generated files (`*.g.dart`, `*.options.dart`, …) and part files are left alone.
 
 Heuristics may **add** or **remove** these managed imports (not a full Organize Imports for every package):
 
 | Import | Typical triggers |
 | --- | --- |
-| `package:jaspr/jaspr.dart` | `StatelessComponent`, `BuildContext`, `Component.*`, … |
+| `package:jaspr/jaspr.dart` | `StatelessComponent`, `BuildContext`, `Component.*`, `@client`, … |
 | `package:jaspr/dom.dart` | `div(`, `a(`, `text(`, `events(`, `@css`, … |
-| `package:jaspr/client.dart` | `@client`, `runApp(`, … |
-| `package:jaspr/server.dart` | `Document(`, `serveApp(`, … |
+| `package:jaspr/client.dart` | `ClientApp`, `runApp(` in `*.client.dart`, … (never in `*.server.dart`) |
+| `package:jaspr/server.dart` | `Document(`, `serveApp(`, `runApp(` in `*.server.dart`, … (never in `*.client.dart`) |
 | `package:jaspr_router/jaspr_router.dart` | `Route(`, `Router(`, `Link(`, … |
 | `package:jaspr_flutter_embed/...` | Flutter embed markers |
 | `package:jaspr_test/...` | `testComponents` in `*_test.dart` |
