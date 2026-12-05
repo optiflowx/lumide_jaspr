@@ -1,3 +1,4 @@
+export 'package:lumide_jaspr/src/services/cli_runner.dart';
 export 'package:lumide_jaspr/src/services/debug_session_service.dart';
 export 'package:lumide_jaspr/src/services/import_assist.dart';
 export 'package:lumide_jaspr/src/services/import_assist_service.dart';

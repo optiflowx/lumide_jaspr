@@ -49,6 +49,11 @@ class FakeHost implements LumideContext {
 class FakeShell implements LumideShell {
   int _nextPid = 100;
   final spawned = <List<String>>[];
+  final spawnedIn = <String?>[];
+
+  /// Runs once a process is spawned, with its pid and command, such as to
+  /// print its output and exit.
+  void Function(int pid, List<String> command)? onSpawn;
   final signals = <(int, LumideProcessSignal?)>[];
   final ran = <List<String>>[];
   final written = <(int, String)>[];
@@ -110,7 +115,10 @@ class FakeShell implements LumideShell {
     Map<String, String>? environment,
   }) async {
     spawned.add([command, ...arguments]);
-    return _nextPid++;
+    spawnedIn.add(workingDirectory);
+    final pid = _nextPid++;
+    onSpawn?.call(pid, [command, ...arguments]);
+    return pid;
   }
 
   @override
@@ -158,6 +166,30 @@ class FakeWindow implements LumideWindow {
   /// Picks the item with this payload in the next quick picks.
   Object? pick;
   final pickedFrom = <List<QuickPickItem>>[];
+
+  /// What the next input boxes answer, in order; null once empty.
+  final inputs = <String?>[];
+
+  /// The folder the open folder dialog answers.
+  String? folder;
+
+  @override
+  Future<String?> showInputBox({
+    String? prompt,
+    String? value,
+    String? placeHolder,
+    bool password = false,
+    String? title,
+  }) async => switch (inputs.isEmpty) {
+    true => null,
+    false => inputs.removeAt(0),
+  };
+
+  @override
+  Future<String?> showOpenFolderDialog({
+    String? title,
+    String? defaultPath,
+  }) async => folder;
 
   @override
   Future<bool> showConfirmDialog(String message, {String? title}) async {

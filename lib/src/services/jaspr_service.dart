@@ -2,7 +2,9 @@ import 'dart:io';
 
 import 'package:lumide_api/lumide_api.dart';
 import 'package:lumide_jaspr/src/constants.dart';
+import 'package:lumide_jaspr/src/services/cli_runner.dart';
 import 'package:lumide_jaspr/src/services/log_service.dart';
+import 'package:lumide_jaspr/src/services/process_hub.dart';
 import 'package:lumide_jaspr/src/services/project_service.dart';
 import 'package:lumide_jaspr/src/services/sdk_manager.dart';
 import 'package:lumide_jaspr/src/services/status_bar_service.dart';
@@ -25,6 +27,25 @@ class JasprCreateOptions {
   final String? template;
 
   bool get isClientMode => mode == 'client';
+
+  /// The arguments of `jaspr create` for a project in folder [name], run in
+  /// the folder that will hold it, so the CLI makes the folder itself and
+  /// leaves nothing behind when it refuses the options.
+  List<String> createArgs(String name) {
+    final presets = switch (template) {
+      final template? => ['--template', template],
+      null => [
+        '--mode',
+        mode ?? 'static',
+        '--routing',
+        routing ?? 'none',
+        '--flutter',
+        flutter ?? 'none',
+        if (mode == 'server') ...['--backend', backend ?? 'none'],
+      ],
+    };
+    return ['create', ...presets, name];
+  }
 }
 
 class JasprService {
@@ -33,6 +54,10 @@ class JasprService {
   final SdkManager sdkManager;
   final StatusBarService statusBarService;
   final LogService logService;
+  final CliRunner _cli;
+
+  /// Whether the process hub is this service's own, to dispose with it.
+  final bool _ownsProcessHub;
 
   LumideOutputChannel? _toolsChannel;
 
@@ -45,12 +70,20 @@ class JasprService {
     this.projectService,
     this.sdkManager,
     this.statusBarService,
-    this.logService,
-  );
+    this.logService, {
+    ProcessHub? processHub,
+  }) : _ownsProcessHub = processHub == null,
+       _cli = CliRunner(
+         sdkManager: sdkManager,
+         processHub: processHub ?? ProcessHub(context.shell),
+       );
 
   Future<void> dispose() async {
     await _toolsChannel?.dispose();
     _toolsChannel = null;
+    if (_ownsProcessHub) {
+      _cli.processHub.dispose();
+    }
   }
 
   Future<LumideOutputChannel> _channel() async {
@@ -145,7 +178,7 @@ class JasprService {
   Future<void> doctor([String? projectRoot]) async {
     if (!await ensureCliReady()) return;
     final root = projectRoot ?? await projectService.getProjectRoot();
-    await _runAndShow(['doctor'], root, alwaysShow: true);
+    await _runAndShow(['doctor'], root);
   }
 
   Future<void> clean([String? projectRoot]) async {
@@ -223,40 +256,18 @@ class JasprService {
       return;
     }
 
-    await context.fs.createDirectory(projectDir, recursive: true);
-
-    final args = <String>['create'];
-    if (options.template != null) {
-      args.addAll(['--template', options.template!]);
-    } else {
-      args.addAll(['--mode', options.mode ?? 'static:auto']);
-      args.addAll(['--routing', options.routing ?? 'none']);
-      args.addAll(['--flutter', options.flutter ?? 'none']);
-      if (options.mode == 'server' || options.mode == 'server:auto') {
-        args.addAll(['--backend', options.backend ?? 'none']);
-      }
-    }
-    args.add('.');
-
     final channel = await _channel();
     await channel.show();
     await channel.append('Creating Jaspr project in $projectDir...\n');
 
-    final cmd = await sdkManager.getJasprCommand();
-    final result = await context.shell.run(
-      cmd.first,
-      [...cmd.sublist(1), ...args],
-      workingDirectory: projectDir,
+    final run = await _cli.run(
+      options.createArgs(name),
+      workingDirectory: parent,
+      output: channel,
     );
-
-    await channel.append(result.stdout.toString());
-    if (result.stderr.toString().trim().isNotEmpty) {
-      await channel.append(result.stderr.toString());
-    }
-
-    if (result.exitCode != 0) {
+    if (!run.succeeded) {
       await context.window.showMessage(
-        'jaspr create failed (exit ${result.exitCode})',
+        'jaspr create failed: ${run.failureOf('create')}',
         type: MessageType.error,
       );
       return;
@@ -329,12 +340,12 @@ class JasprService {
     return switch (selected.payload?.toString()) {
       'docs' => const JasprCreateOptions(template: 'docs'),
       'static' => const JasprCreateOptions(
-          mode: 'static:auto',
+          mode: 'static',
           routing: 'multi-page',
           flutter: 'plugins-only',
         ),
       'server' => const JasprCreateOptions(
-          mode: 'server:auto',
+          mode: 'server',
           routing: 'multi-page',
           flutter: 'plugins-only',
         ),
@@ -344,12 +355,12 @@ class JasprService {
           flutter: 'plugins-only',
         ),
       'embedded' => const JasprCreateOptions(
-          mode: 'static:auto',
+          mode: 'static',
           routing: 'multi-page',
           flutter: 'embedded',
         ),
       'backend' => const JasprCreateOptions(
-          mode: 'server:auto',
+          mode: 'server',
           routing: 'multi-page',
           backend: 'shelf',
         ),
@@ -362,43 +373,35 @@ class JasprService {
     const items = [
       QuickPickItem(
         label: 'Static Mode, Multi Page',
-        payload: 'static:auto|multi-page|plugins-only|',
+        payload: 'static|multi-page|plugins-only|',
       ),
       QuickPickItem(
         label: 'Static Mode, Single Page',
-        payload: 'static:auto|single-page|plugins-only|',
-      ),
-      QuickPickItem(
-        label: 'Static Mode, Embedded Flutter',
-        payload: 'static:auto|multi-page|embedded|',
-      ),
-      QuickPickItem(
-        label: 'Static Mode, No Routing',
-        payload: 'static:auto|none|plugins-only|',
-      ),
-      QuickPickItem(
-        label: 'Static Mode, Manual Hydration',
         payload: 'static|single-page|plugins-only|',
       ),
       QuickPickItem(
+        label: 'Static Mode, Embedded Flutter',
+        payload: 'static|multi-page|embedded|',
+      ),
+      QuickPickItem(
+        label: 'Static Mode, No Routing',
+        payload: 'static|none|plugins-only|',
+      ),
+      QuickPickItem(
         label: 'Server Mode, Multi Page',
-        payload: 'server:auto|multi-page|plugins-only|',
+        payload: 'server|multi-page|plugins-only|',
       ),
       QuickPickItem(
         label: 'Server Mode, Single Page',
-        payload: 'server:auto|single-page|plugins-only|',
+        payload: 'server|single-page|plugins-only|',
       ),
       QuickPickItem(
         label: 'Server Mode, Embedded Flutter',
-        payload: 'server:auto|multi-page|embedded|',
+        payload: 'server|multi-page|embedded|',
       ),
       QuickPickItem(
         label: 'Server Mode, No Routing',
-        payload: 'server:auto|none|plugins-only|',
-      ),
-      QuickPickItem(
-        label: 'Server Mode, Manual Hydration',
-        payload: 'server|single-page|plugins-only|',
+        payload: 'server|none|plugins-only|',
       ),
       QuickPickItem(
         label: 'Client Mode, Single Page',
@@ -457,31 +460,19 @@ class JasprService {
     return null;
   }
 
-  Future<void> _runAndShow(
-    List<String> args,
-    String workingDirectory, {
-    bool alwaysShow = false,
-  }) async {
+  Future<void> _runAndShow(List<String> args, String workingDirectory) async {
     final channel = await _channel();
-    if (alwaysShow) await channel.show();
+    await channel.show();
     await channel.append('> jaspr ${args.join(' ')}\n');
 
-    final cmd = await sdkManager.getJasprCommand();
-    final result = await context.shell.run(
-      cmd.first,
-      [...cmd.sublist(1), ...args],
+    final run = await _cli.run(
+      args,
       workingDirectory: workingDirectory,
+      output: channel,
     );
-
-    await channel.append(result.stdout.toString());
-    if (result.stderr.toString().trim().isNotEmpty) {
-      await channel.append(result.stderr.toString());
-    }
-    await channel.show();
-
-    if (result.exitCode != 0) {
+    if (!run.succeeded) {
       await context.window.showMessage(
-        'jaspr ${args.first} exited with code ${result.exitCode}',
+        'jaspr ${args.first} exited with code ${run.exitCode}',
         type: MessageType.warning,
       );
     }

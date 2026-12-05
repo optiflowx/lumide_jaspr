@@ -30,17 +30,19 @@ class JasprPlugin extends LumidePlugin {
     statusBarService = StatusBarService(context);
     projectService = ProjectService(context);
     sdkManager = SdkManager(context);
+    final processHub = ProcessHub(context.shell);
     jasprService = JasprService(
       context,
       projectService,
       sdkManager,
       statusBarService,
       logService,
+      processHub: processHub,
     );
     daemonService = ServeDaemonService(
       sdkManager: sdkManager,
       logService: logService,
-      processHub: ProcessHub(context.shell),
+      processHub: processHub,
     );
     debugSessionService = DebugSessionService(context, logService);
     runService = RunService(
