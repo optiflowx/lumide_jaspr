@@ -7,6 +7,10 @@ publisher: pryspace
 
 activation_events:
   - 'workspaceContains:pubspec.yaml'
+  - 'onProjectTemplate:jaspr.static'
+  - 'onProjectTemplate:jaspr.server'
+  - 'onProjectTemplate:jaspr.client'
+  - 'onProjectTemplate:jaspr.docs'
 
 permissions:
   - fileSystem:
@@ -55,6 +59,84 @@ configuration:
       imports (jaspr, dom, client, server, router, etc.) based on symbol heuristics.
 
 contributes:
+  projectTemplates:
+    - id: jaspr.static
+      name: Static Site
+      description: Pre-rendered to HTML when built, interactive in the browser
+      group: Jaspr
+      nameHint: my_site
+      namePattern: &dartName '^[a-z][a-z0-9_]*$'
+      nameRule: &dartNameRule Use lowercase letters, digits and underscores, starting with a letter, like my_site.
+      fields:
+        - &routing
+          id: routing
+          type: select
+          label: Routing
+          options:
+            - { value: multi-page, label: Multi-page (server-side) }
+            - { value: single-page, label: Single-page (client-side) }
+            - { value: none, label: None }
+          default: multi-page
+        - &flutter
+          id: flutter
+          type: select
+          label: Flutter
+          options:
+            - { value: none, label: None }
+            - { value: plugins-only, label: Flutter web plugins }
+            - { value: embedded, label: Embedded Flutter app }
+          default: none
+        - &pubGet
+          id: pubGet
+          type: boolean
+          label: Get Packages
+          description: Run dart pub get once the project is created.
+          default: true
+          advanced: true
+    - id: jaspr.server
+      name: Server-Rendered Site
+      description: Rendered by a Dart server on each request, interactive in the browser
+      group: Jaspr
+      nameHint: my_site
+      namePattern: *dartName
+      nameRule: *dartNameRule
+      fields:
+        - *routing
+        - *flutter
+        - id: backend
+          type: select
+          label: Backend
+          options:
+            - { value: none, label: None }
+            - { value: shelf, label: Shelf }
+          default: none
+        - *pubGet
+    - id: jaspr.client
+      name: Client App
+      description: Rendered in the browser only, like a single-page app
+      group: Jaspr
+      nameHint: my_app
+      namePattern: *dartName
+      nameRule: *dartNameRule
+      fields:
+        - id: routing
+          type: select
+          label: Routing
+          options:
+            - { value: single-page, label: Single-page (client-side) }
+            - { value: none, label: None }
+          default: single-page
+        - *flutter
+        - *pubGet
+    - id: jaspr.docs
+      name: Documentation Site
+      description: A documentation site written in Markdown, with jaspr_content
+      group: Jaspr
+      nameHint: my_docs
+      namePattern: *dartName
+      nameRule: *dartNameRule
+      fields:
+        - *pubGet
   commands:
     - id: jaspr.doctor
       title: 'Jaspr: Doctor'

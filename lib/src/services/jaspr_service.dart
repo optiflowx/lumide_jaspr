@@ -18,6 +18,7 @@ class JasprCreateOptions {
     this.flutter,
     this.backend,
     this.template,
+    this.pubGet = true,
   });
 
   final String? mode;
@@ -26,7 +27,17 @@ class JasprCreateOptions {
   final String? backend;
   final String? template;
 
+  /// Whether `jaspr create` runs `dart pub get` in the new project.
+  final bool pubGet;
+
   bool get isClientMode => mode == 'client';
+
+  /// The file to open once the project is created, relative to it.
+  String get entryFile => switch ((template, isClientMode)) {
+    ('docs', _) => 'content/index.md',
+    (_, true) => 'lib/main.client.dart',
+    _ => 'lib/main.server.dart',
+  };
 
   /// The arguments of `jaspr create` for a project in folder [name], run in
   /// the folder that will hold it, so the CLI makes the folder itself and
@@ -44,9 +55,12 @@ class JasprCreateOptions {
         if (mode == 'server') ...['--backend', backend ?? 'none'],
       ],
     };
-    return ['create', ...presets, name];
+    return ['create', ...presets, if (!pubGet) '--no-pub-get', name];
   }
 }
+
+/// Names `jaspr create` accepts but a Jaspr project cannot have.
+const List<String> reservedProjectNames = ['jaspr', 'jaspr_text', 'this'];
 
 class JasprService {
   final LumideContext context;
@@ -256,15 +270,7 @@ class JasprService {
       return;
     }
 
-    final channel = await _channel();
-    await channel.show();
-    await channel.append('Creating Jaspr project in $projectDir...\n');
-
-    final run = await _cli.run(
-      options.createArgs(name),
-      workingDirectory: parent,
-      output: channel,
-    );
+    final run = await runCreate(options, parent: parent, name: name);
     if (!run.succeeded) {
       await context.window.showMessage(
         'jaspr create failed: ${run.failureOf('create')}',
@@ -273,15 +279,36 @@ class JasprService {
       return;
     }
 
-    final entry = options.isClientMode
-        ? path.join(projectDir, 'lib', 'main.client.dart')
-        : path.join(projectDir, 'lib', 'main.server.dart');
+    final entry = path.join(projectDir, options.entryFile);
     if (await context.fs.exists(entry)) {
       await context.editor.openDocument(Uri.file(entry).toString());
     }
 
     await context.window.showMessage(
       'Your Jaspr project is ready! Use Jaspr: Serve or Debug to start.',
+    );
+  }
+
+  /// Runs `jaspr create` for project [name] in folder [parent], showing
+  /// its output in the Jaspr Tools output when [showOutput].
+  Future<CliRun> runCreate(
+    JasprCreateOptions options, {
+    required String parent,
+    required String name,
+    bool showOutput = true,
+  }) async {
+    final channel = await _channel();
+    if (showOutput) {
+      await channel.show();
+    }
+    await channel.append(
+      'Creating Jaspr project in ${path.join(parent, name)}...\n',
+    );
+
+    return _cli.run(
+      options.createArgs(name),
+      workingDirectory: parent,
+      output: channel,
     );
   }
 
@@ -450,8 +477,7 @@ class JasprService {
     if (!RegExp(packageNameRegexSource).hasMatch(input)) {
       return 'Jaspr project names should be all lowercase, with underscores to separate words';
     }
-    const banned = ['jaspr', 'jaspr_text', 'this'];
-    if (banned.contains(input)) {
+    if (reservedProjectNames.contains(input)) {
       return 'You may not use "$input" as the name for a Jaspr project';
     }
     if (Directory(path.join(folderDir, input)).existsSync()) {

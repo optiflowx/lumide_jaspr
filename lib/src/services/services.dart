@@ -9,6 +9,7 @@ export 'package:lumide_jaspr/src/services/log_service.dart';
 export 'package:lumide_jaspr/src/services/output_writer.dart';
 export 'package:lumide_jaspr/src/services/plugin_files.dart';
 export 'package:lumide_jaspr/src/services/process_hub.dart';
+export 'package:lumide_jaspr/src/services/project_creator.dart';
 export 'package:lumide_jaspr/src/services/project_service.dart';
 export 'package:lumide_jaspr/src/services/run_service.dart';
 export 'package:lumide_jaspr/src/services/sdk_manager.dart';

@@ -1,6 +1,7 @@
 import 'dart:io';
 
 import 'package:lumide_api/lumide_api.dart';
+import 'package:lumide_jaspr/lumide_jaspr.dart';
 import 'package:lumide_jaspr/src/constants.dart';
 import 'package:test/test.dart';
 
@@ -34,6 +35,50 @@ void main() {
         contains(event.substring('onCommand:'.length)),
       );
     }
+  });
+
+  test('plugin.yaml declares the project templates the code creates', () {
+    expect(
+      [for (final template in manifest.projectTemplates) template.id],
+      [for (final template in JasprProjectTemplate.values) template.id],
+    );
+  });
+
+  test('every template starts the plugin', () {
+    final templateActivations = [
+      for (final event in manifest.activationEvents)
+        if (event.startsWith('onProjectTemplate:'))
+          event.substring('onProjectTemplate:'.length),
+    ];
+
+    expect(templateActivations, [
+      for (final template in JasprProjectTemplate.values) template.id,
+    ]);
+  });
+
+  test('template choices default to one of their options', () {
+    for (final template in manifest.projectTemplates) {
+      for (final field in template.fields) {
+        if (field.type != LumideProjectFieldType.select) {
+          continue;
+        }
+
+        final values = [for (final option in field.options) option.value];
+        expect(values, contains(field.defaultValue), reason: field.id);
+      }
+    }
+  });
+
+  test('client apps offer no multi-page routing, which client mode lacks', () {
+    final client = manifest.projectTemplates.singleWhere(
+      (template) => template.id == JasprProjectTemplate.clientApp.id,
+    );
+    final routing = client.fields.singleWhere((field) => field.id == 'routing');
+
+    expect(
+      [for (final option in routing.options) option.value],
+      isNot(contains('multi-page')),
+    );
   });
 
   test('settings match the plugin defaults', () {

@@ -46,6 +46,12 @@ class JasprPlugin extends LumidePlugin {
       logService: logService,
       processHub: processHub,
     );
+    // First, as the New Project dialog may start the plugin without a
+    // workspace.
+    ProjectCreator(
+      jasprService: jasprService,
+      sdkManager: sdkManager,
+    ).register(context.projects);
     debugSessionService = DebugSessionService(context, logService);
     runService = RunService(
       context: context,
