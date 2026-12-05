@@ -167,6 +167,10 @@ class FakeWindow implements LumideWindow {
   Object? pick;
   final pickedFrom = <List<QuickPickItem>>[];
 
+  /// Payloads to pick in the next quick picks, in order, before [pick].
+  final picks = <Object?>[];
+  final pickedAt = <Map<String, int>?>[];
+
   /// What the next input boxes answer, in order; null once empty.
   final inputs = <String?>[];
 
@@ -223,7 +227,12 @@ class FakeWindow implements LumideWindow {
     Map<String, int>? position,
   }) async {
     pickedFrom.add(items);
-    return items.where((item) => item.payload == pick).firstOrNull;
+    pickedAt.add(position);
+    final payload = switch (picks.isEmpty) {
+      true => pick,
+      false => picks.removeAt(0),
+    };
+    return items.where((item) => item.payload == payload).firstOrNull;
   }
 
   @override

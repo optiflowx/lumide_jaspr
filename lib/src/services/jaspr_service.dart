@@ -219,6 +219,111 @@ class JasprService {
     await _runAndShow(['clean'], root);
   }
 
+  /// Builds a Jaspr project for release into its `build/jaspr` folder,
+  /// asking whether to compile to JavaScript or WebAssembly, and, in
+  /// server mode, what to compile the server to.
+  Future<void> build([Map<String, dynamic>? args]) async {
+    if (!await ensureCliReady()) return;
+    final root = await pickJasprProject('Select the Jaspr project to build');
+    if (root == null) {
+      return;
+    }
+
+    final compiler = await context.window.showQuickPick(
+      const [
+        QuickPickItem(
+          label: 'JavaScript',
+          description: 'dart2js',
+          payload: 'js',
+        ),
+        QuickPickItem(
+          label: 'WebAssembly',
+          description: 'dart2wasm, experimental',
+          payload: 'wasm',
+        ),
+      ],
+      placeholder: 'Compile the browser code to',
+    );
+    if (compiler == null) {
+      return;
+    }
+
+    final serverTarget = switch (await projectService.jasprMode(root)) {
+      'server' => await _pickServerTarget(),
+      _ => '',
+    };
+    if (serverTarget == null) {
+      return;
+    }
+
+    final run = await _runAndShow([
+      'build',
+      if (compiler.payload == 'wasm') '--experimental-wasm',
+      if (serverTarget.isNotEmpty) ...['--target', serverTarget],
+    ], root);
+    if (run.succeeded) {
+      await context.window.showMessage(
+        'Built ${path.basename(root)} into build/jaspr.',
+      );
+    }
+  }
+
+  /// What `jaspr build` compiles the server of a server-mode project to;
+  /// null when the user cancels.
+  Future<String?> _pickServerTarget() async {
+    final target = await context.window.showQuickPick(
+      const [
+        QuickPickItem(
+          label: 'Executable',
+          description: 'exe',
+          detail: 'A self-contained executable for this platform.',
+          payload: 'exe',
+        ),
+        QuickPickItem(
+          label: 'AOT Snapshot',
+          description: 'aot-snapshot',
+          detail: 'Runs with dartaotruntime.',
+          payload: 'aot-snapshot',
+        ),
+        QuickPickItem(
+          label: 'JIT Snapshot',
+          description: 'jit-snapshot',
+          detail: 'Runs with dart run.',
+          payload: 'jit-snapshot',
+        ),
+      ],
+      placeholder: 'Compile the server to',
+    );
+    return target?.payload?.toString();
+  }
+
+  /// The Jaspr project to run a tool in: the only one, or the one the user
+  /// picks; null when the user cancels.
+  Future<String?> pickJasprProject(String placeholder) async {
+    final projects = await projectService.findAllJasprProjects();
+    switch (projects) {
+      case []:
+        throw const JasprProjectException(
+          'No Jaspr project found in the workspace.',
+        );
+      case [final only]:
+        return only;
+    }
+
+    final picked = await context.window.showQuickPick(
+      [
+        for (final project in projects)
+          QuickPickItem(
+            label: path.basename(project),
+            detail: project,
+            payload: project,
+          ),
+      ],
+      placeholder: placeholder,
+    );
+    return picked?.payload?.toString();
+  }
+
   Future<void> doctorForContext(Map<String, dynamic>? args) async {
     final root = await projectService.projectRootFromMenuContext(args);
     await doctor(root);
@@ -504,7 +609,10 @@ class JasprService {
     return null;
   }
 
-  Future<void> _runAndShow(List<String> args, String? workingDirectory) async {
+  Future<CliRun> _runAndShow(
+    List<String> args,
+    String? workingDirectory,
+  ) async {
     final channel = await _channel();
     await channel.show();
     await channel.append('> jaspr ${args.join(' ')}\n');
@@ -520,5 +628,6 @@ class JasprService {
         type: MessageType.warning,
       );
     }
+    return run;
   }
 }

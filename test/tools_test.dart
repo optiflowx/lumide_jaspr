@@ -48,4 +48,85 @@ void main() {
       expect(host.shell.spawnedIn.single, isNull);
     });
   });
+
+  group('Build', () {
+    const serverPubspec = '''
+name: my_server
+dependencies:
+  jaspr: ^0.23.0
+jaspr:
+  mode: server
+''';
+
+    test('builds to JavaScript in the project', () async {
+      useHost(FakeHost());
+      host.window.pick = 'js';
+
+      await service.build();
+
+      expect(host.shell.spawned.single, ['/fake/bin/jaspr', 'build']);
+      expect(host.shell.spawnedIn.single, '/work');
+      expect(host.window.messages.single, 'Built work into build/jaspr.');
+    });
+
+    test('builds to WebAssembly when chosen', () async {
+      useHost(FakeHost());
+      host.window.pick = 'wasm';
+
+      await service.build();
+
+      expect(host.shell.spawned.single, [
+        '/fake/bin/jaspr',
+        'build',
+        '--experimental-wasm',
+      ]);
+    });
+
+    test('asks what to compile a server-mode project to', () async {
+      useHost(FakeHost(files: {'/work/pubspec.yaml': serverPubspec}));
+      host.window.picks.addAll(['js', 'aot-snapshot']);
+
+      await service.build();
+
+      expect(host.shell.spawned.single, [
+        '/fake/bin/jaspr',
+        'build',
+        '--target',
+        'aot-snapshot',
+      ]);
+    });
+
+    test('asks which project to build when there are several', () async {
+      useHost(
+        FakeHost(
+          files: {
+            '/work/site/pubspec.yaml': jasprPubspec,
+            '/work/api/pubspec.yaml': serverPubspec,
+          },
+        ),
+      );
+      host.window.picks.addAll(['/work/site', 'js']);
+
+      await service.build();
+
+      expect(host.shell.spawnedIn.single, '/work/site');
+    });
+
+    test('builds nothing when cancelled', () async {
+      useHost(FakeHost());
+
+      await service.build();
+
+      expect(host.shell.spawned, isEmpty);
+    });
+  });
+
+  test('jasprModeOf reads the mode of the jaspr section', () {
+    expect(jasprModeOf(jasprPubspec), 'static');
+    expect(
+      jasprModeOf('name: a\njaspr:\n  port: 8080\n  mode: client\nother: 1\n'),
+      'client',
+    );
+    expect(jasprModeOf('name: a\ndependencies:\n  jaspr: ^0.23.0\n'), isNull);
+  });
 }

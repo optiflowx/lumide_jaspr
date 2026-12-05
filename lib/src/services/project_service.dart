@@ -253,6 +253,19 @@ class ProjectService {
     }
   }
 
+  /// The rendering mode of the Jaspr project at [projectRoot], from its
+  /// pubspec; null when it cannot be read.
+  Future<String?> jasprMode(String projectRoot) async {
+    try {
+      final pubspec = await context.fs.readString(
+        path.join(projectRoot, 'pubspec.yaml'),
+      );
+      return jasprModeOf(pubspec);
+    } catch (_) {
+      return null;
+    }
+  }
+
   Future<List<String>> findAllJasprProjects({bool forceRefresh = false}) async {
     final projects = await findAllProjects(forceRefresh: forceRefresh);
     final jasprProjects = <String>[];
@@ -279,4 +292,23 @@ bool pubspecReferencesJaspr(String content) {
     multiLine: true,
   ).hasMatch(content);
   return hasDependency;
+}
+
+/// The rendering mode in the `jaspr:` section of [pubspec], such as
+/// `static`, `server` or `client`; null when it sets none.
+String? jasprModeOf(String pubspec) {
+  final section = RegExp(
+    r'^jaspr\s*:[^\n]*\n((?:[ \t]+[^\n]*\n?|[ \t]*\n)*)',
+    multiLine: true,
+  ).firstMatch(pubspec);
+  final body = section?.group(1);
+  if (body == null) {
+    return null;
+  }
+
+  final mode = RegExp(
+    r'^[ \t]+mode\s*:\s*([A-Za-z]+)',
+    multiLine: true,
+  ).firstMatch(body);
+  return mode?.group(1);
 }
