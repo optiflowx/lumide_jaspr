@@ -29,6 +29,12 @@ void main() {
       expect(event.params['message'], 'Serving at http://localhost:8080');
     });
 
+    test('parses replies to requests', () {
+      final event = parseDaemonLine('[{"id":"0","result":"0.4.2"}]');
+      expect(event!.name, JasprDaemonEvent.response);
+      expect(event.params['result'], '0.4.2');
+    });
+
     test('ignores empty lines', () {
       expect(parseDaemonLine('   '), isNull);
     });

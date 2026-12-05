@@ -43,7 +43,7 @@
     "prefix": "jtext",
     "description": "Insert a text component",
     "body": [
-      "text(\"$1\"),"
+      ".text('$1'),"
     ]
   },
   "Jaspr Styles": {

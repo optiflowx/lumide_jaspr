@@ -2,8 +2,28 @@ import 'dart:async';
 
 import 'package:lumide_api/lumide_api.dart';
 import 'package:lumide_jaspr/src/services/log_service.dart';
+import 'package:vm_service/utils.dart';
 import 'package:vm_service/vm_service.dart';
 import 'package:vm_service/vm_service_io.dart';
+
+/// The WebSocket URI to connect to a Dart VM service at [uri].
+///
+/// `jaspr daemon` reports the server's VM service as an `http://` URI, as
+/// the Dart VM prints it, while connecting needs `ws://…/ws`. WebSocket
+/// URIs, such as the client's debug port, are kept as they are.
+String vmServiceWebSocketUri(String uri) {
+  final parsed = Uri.tryParse(uri);
+  if (parsed == null) {
+    return uri;
+  }
+
+  final isHttp = parsed.isScheme('http') || parsed.isScheme('https');
+  if (!isHttp) {
+    return uri;
+  }
+
+  return convertToWebSocketUrl(serviceProtocolUrl: parsed).toString();
+}
 
 class _InstalledVmBreakpoint {
   const _InstalledVmBreakpoint({
@@ -183,15 +203,25 @@ class DebugSessionService {
       final wsUri = runtime.wsUri;
       if (wsUri == null) return;
 
-      logService.info('Connecting VM Service for ${runtime.name}: $wsUri');
-      final service = await vmServiceConnectUri(wsUri);
+      final connectUri = vmServiceWebSocketUri(wsUri);
+      logService.info(
+        'Connecting VM Service for ${runtime.name}: $connectUri',
+      );
+      final service = await vmServiceConnectUri(connectUri);
       runtime.vmService = service;
 
       await service.streamListen(EventStreams.kDebug);
       await service.streamListen(EventStreams.kLogging);
 
       runtime.debugSub = service.onDebugEvent.listen((event) {
-        unawaited(_handleVmDebugEvent(runtime, event));
+        unawaited(
+          _handleVmDebugEvent(runtime, event).catchError((
+            Object e,
+            StackTrace st,
+          ) {
+            logService.error('Failed to handle VM event ${event.kind}', e, st);
+          }),
+        );
       });
       runtime.loggingSub = service.onLoggingEvent.listen((event) {
         final record = event.logRecord;

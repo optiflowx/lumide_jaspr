@@ -19,10 +19,46 @@ class ImportAssistService {
   final ProjectService projectService;
   final LogService logService;
 
+  /// Lumide's own Save command, run after an on-save edit so the buffer is
+  /// not left dirty.
+  static const String saveCommand = 'builtin.save';
+
+  /// Files saved again by this service, whose next save event is its own.
+  final Set<String> _resaving = {};
+
   Future<void> init() async {
     context.workspace.onDidSaveTextDocument((uri) {
-      unawaited(syncImportsForUri(uri, quiet: true));
+      unawaited(_syncOnSave(uri));
     });
+  }
+
+  Future<void> _syncOnSave(String uri) async {
+    final filePath = _pathFromUri(uri);
+    if (filePath == null || _resaving.remove(path.normalize(filePath))) {
+      return;
+    }
+
+    final result = await syncImportsForUri(uri, quiet: true);
+    if (result == null || result.isNoOp) {
+      return;
+    }
+
+    await _saveAgain(filePath);
+  }
+
+  /// Saves the active document again after its imports changed on save.
+  Future<void> _saveAgain(String filePath) async {
+    final key = path.normalize(filePath);
+    _resaving.add(key);
+    try {
+      final saved = await context.commands.executeCommand(saveCommand);
+      if (!saved) {
+        _resaving.remove(key);
+      }
+    } catch (e) {
+      _resaving.remove(key);
+      logService.warn('Could not save $filePath after syncing imports: $e');
+    }
   }
 
   Future<void> ensureImportsForActiveDocument() async {
@@ -80,6 +116,13 @@ class ImportAssistService {
         removeUnused = await context.workspace
                 .getConfiguration(confRemoveUnusedImportsOnSave) as bool? ??
             defaultRemoveUnusedImportsOnSave;
+      }
+
+      // Only the active editor can be edited in place; on save, other
+      // documents (such as with Save All) are left alone rather than
+      // rewritten on disk behind their editors.
+      if (!await _isActiveDocument(filePath)) {
+        return null;
       }
 
       final source = await context.editor.getDocumentText(uri) ??
@@ -141,27 +184,31 @@ class ImportAssistService {
     required String original,
     required String updated,
   }) async {
-    final activeUri = await context.editor.getActiveDocumentUri();
-    final activePath = activeUri == null ? null : _pathFromUri(activeUri);
-    final isActive = activePath != null &&
-        path.normalize(activePath) == path.normalize(filePath);
-
-    if (isActive) {
-      final lines = original.split('\n');
-      final endLine = lines.isEmpty ? 0 : lines.length - 1;
-      final endColumn = lines.isEmpty ? 0 : lines.last.length;
-      await context.editor.replaceText(
-        startLine: 0,
-        startColumn: 0,
-        endLine: endLine,
-        endColumn: endColumn,
-        newText: updated,
-      );
-      return true;
+    if (!await _isActiveDocument(filePath)) {
+      return false;
     }
 
-    await context.fs.writeString(filePath, updated);
+    final lines = original.split('\n');
+    final endLine = lines.isEmpty ? 0 : lines.length - 1;
+    final endColumn = lines.isEmpty ? 0 : lines.last.length;
+    await context.editor.replaceText(
+      startLine: 0,
+      startColumn: 0,
+      endLine: endLine,
+      endColumn: endColumn,
+      newText: updated,
+    );
     return true;
+  }
+
+  Future<bool> _isActiveDocument(String filePath) async {
+    final activeUri = await context.editor.getActiveDocumentUri();
+    if (activeUri == null) {
+      return false;
+    }
+
+    final activePath = _pathFromUri(activeUri);
+    return activePath != null && path.equals(activePath, filePath);
   }
 
   String? _pathFromUri(String uriOrPath) {

@@ -1,5 +1,6 @@
 import 'package:lumide_api/lumide_api.dart';
 import 'package:lumide_jaspr/src/constants.dart';
+import 'package:lumide_jaspr/src/services/plugin_files.dart';
 
 class StatusBarService {
   final LumideContext context;
@@ -9,63 +10,100 @@ class StatusBarService {
 
   StatusBarService(this.context);
 
-  Future<void> init() async {
+  /// Whether the status item is shown: only while the workspace has a
+  /// Jaspr project. Updates made while it is hidden show once it appears.
+  bool _isVisible = false;
+  String _text = '';
+  String _tooltip = 'Jaspr Tools';
+
+  /// What the item's tooltip says while idle: the CLI's version, or why
+  /// there is none.
+  String _idleTooltip = 'Jaspr Tools';
+
+  /// Lumide doesn't resolve a status item's icon against the plugin's
+  /// folder, so it gets the logo's absolute path.
+  late final Future<String?> _iconPath = pluginFile(assetIconJasprSolid);
+
+  Future<void> init() async {}
+
+  /// Shows the status item when [visible], and removes it otherwise.
+  Future<void> setVisible(bool visible) async {
+    final iconPath = await _iconPath;
+    if (visible == _isVisible) {
+      return;
+    }
+
+    _isVisible = visible;
+    if (!visible) {
+      await context.statusBar.disposeItem(_statusItemId);
+      await _hideStopItem();
+      return;
+    }
+
     await context.statusBar.createItem(
       id: _statusItemId,
-      text: 'Jaspr',
-      alignment: 'left',
-      priority: 20,
-      tooltip: 'Jaspr Tools',
+      text: _text,
+      iconPath: iconPath,
+      alignment: 'right',
+      priority: 94,
+      tooltip: _tooltip,
+      command: cmdJasprTools,
+    );
+  }
+
+  Future<void> _update(String text, String tooltip) async {
+    _text = text;
+    _tooltip = tooltip;
+    if (!_isVisible) {
+      return;
+    }
+
+    await context.statusBar.updateItem(
+      _statusItemId,
+      text: text,
+      tooltip: tooltip,
       command: cmdJasprTools,
     );
   }
 
   Future<void> updateVersion(String version) async {
-    await context.statusBar.updateItem(
-      _statusItemId,
-      text: 'Jaspr $version',
-      tooltip: 'Jaspr CLI $version',
-      command: cmdJasprTools,
-    );
+    _idleTooltip = 'Jaspr CLI $version';
+    await _update('', _idleTooltip);
+  }
+
+  Future<void> setCliMissing() async {
+    _idleTooltip = 'Jaspr CLI not found';
+    await _update('', _idleTooltip);
+  }
+
+  /// Shows that the CLI couldn't be checked, with [message] saying why.
+  Future<void> setCliFailed(String message) async {
+    _idleTooltip = message;
+    await _update('', message);
   }
 
   Future<void> setStarting() async {
-    await context.statusBar.updateItem(
-      _statusItemId,
-      text: 'Starting Jaspr...',
-      tooltip: 'Starting Jaspr daemon',
-      command: cmdJasprTools,
-    );
+    await _update('Starting Jaspr...', 'Starting Jaspr daemon');
     await _ensureStopItem();
   }
 
   Future<void> setRunning() async {
-    await context.statusBar.updateItem(
-      _statusItemId,
-      text: 'Jaspr is running',
-      tooltip: 'Jaspr daemon is running',
-      command: cmdJasprTools,
-    );
+    await _update('Jaspr is running', 'Jaspr daemon is running');
     await _ensureStopItem();
   }
 
+  /// Shows what the running daemon is busy with, such as building.
+  Future<void> setBusy(String message) async {
+    await _update('Jaspr: $message', message);
+  }
+
   Future<void> setFailed() async {
-    await context.statusBar.updateItem(
-      _statusItemId,
-      text: 'Jaspr failed',
-      tooltip: 'Jaspr failed to start',
-      command: cmdJasprTools,
-    );
+    await _update('Jaspr failed', 'Jaspr failed to start');
     await _hideStopItem();
   }
 
   Future<void> setStopped() async {
-    await context.statusBar.updateItem(
-      _statusItemId,
-      text: 'Jaspr',
-      tooltip: 'Jaspr Tools',
-      command: cmdJasprTools,
-    );
+    await _update('', _idleTooltip);
     await _hideStopItem();
   }
 
@@ -74,8 +112,8 @@ class StatusBarService {
       await context.statusBar.createItem(
         id: _stopItemId,
         text: 'Stop Jaspr',
-        alignment: 'left',
-        priority: 19,
+        alignment: 'right',
+        priority: 93,
         tooltip: 'Stop Jaspr',
         command: cmdJasprStop,
       );
@@ -97,7 +135,10 @@ class StatusBarService {
   }
 
   Future<void> dispose() async {
-    await context.statusBar.disposeItem(_statusItemId);
+    if (_isVisible) {
+      _isVisible = false;
+      await context.statusBar.disposeItem(_statusItemId);
+    }
     try {
       await context.statusBar.disposeItem(_stopItemId);
     } catch (_) {}

@@ -1,10 +1,19 @@
 import 'dart:async';
+import 'dart:io';
 
 import 'package:lumide_api/lumide_api.dart';
 import 'package:lumide_jaspr/lumide_jaspr.dart';
 import 'package:lumide_jaspr/src/constants.dart';
 
-void main() => JasprPlugin().run();
+/// Errors nobody awaited would end the plugin process, taking every Jaspr
+/// feature with it, so they are logged instead.
+void main() => runZonedGuarded(
+  () => JasprPlugin().run(),
+  (error, stackTrace) =>
+      stderr.writeln('[ERROR] Uncaught: $error\n$stackTrace'),
+);
+
+typedef _CommandAction = Future<void> Function([Map<String, dynamic>? args]);
 
 class JasprPlugin extends LumidePlugin {
   late LogService logService;
@@ -23,17 +32,26 @@ class JasprPlugin extends LumidePlugin {
     statusBarService = StatusBarService(context);
     projectService = ProjectService(context);
     sdkManager = SdkManager(context);
+    final processHub = ProcessHub(context.shell);
     jasprService = JasprService(
       context,
       projectService,
       sdkManager,
       statusBarService,
       logService,
+      processHub: processHub,
     );
     daemonService = ServeDaemonService(
       sdkManager: sdkManager,
       logService: logService,
+      processHub: processHub,
     );
+    // First, as the New Project dialog may start the plugin without a
+    // workspace.
+    ProjectCreator(
+      jasprService: jasprService,
+      sdkManager: sdkManager,
+    ).register(context.projects);
     debugSessionService = DebugSessionService(context, logService);
     runService = RunService(
       context: context,
@@ -50,81 +68,78 @@ class JasprPlugin extends LumidePlugin {
       logService,
     );
 
-    jasprService
-      ..onServe = runService.serve
-      ..onDebug = runService.debug
-      ..onStop = runService.stop;
+    jasprService.isRunning = () => runService.isRunning;
 
     await runService.init();
     await statusBarService.init();
     await importAssistService.init();
 
-    unawaited(jasprService.checkSdk());
+    unawaited(
+      jasprService.checkSdk().catchError((Object e, StackTrace st) {
+        logService.error('Failed to check the Jaspr CLI', e, st);
+      }),
+    );
 
     await _registerCommands(context);
     await _registerMenuActions(context);
-
-    await context.window.showMessage('Jaspr plugin ready');
   }
 
   Future<void> _registerCommands(LumideContext context) async {
+    final actions = <String, _CommandAction>{
+      cmdJasprDoctor: ([args]) => jasprService.doctor(),
+      cmdJasprClean: ([args]) => jasprService.clean(null, positionOf(args)),
+      cmdJasprCreate: ([args]) => jasprService.create(),
+      cmdJasprServe: ([args]) => runService.serve(position: positionOf(args)),
+      cmdJasprDebug: ([args]) => runService.debug(position: positionOf(args)),
+      cmdJasprStop: ([args]) => runService.stop(),
+      cmdJasprOpenInBrowser: ([args]) => runService.openInBrowser(),
+      cmdJasprBuild: jasprService.build,
+      cmdJasprMigrate: jasprService.migrate,
+      cmdJasprConvertHtml: jasprService.convertHtml,
+      cmdJasprUpdate: jasprService.updateCli,
+      cmdJasprTools: jasprService.showToolsMenu,
+      cmdJasprCleanForContext: ([args]) => jasprService.cleanForContext(args),
+      cmdJasprDoctorForContext: ([args]) =>
+          jasprService.doctorForContext(args),
+      cmdJasprCreateForContext: ([args]) =>
+          jasprService.createForContext(args),
+      cmdJasprEnsureImports: ([args]) =>
+          importAssistService.ensureImportsForActiveDocument(),
+    };
+
     await Future.wait([
-      context.commands.registerCommand(
-        id: cmdJasprDoctor,
-        title: 'Jaspr: Doctor',
-        callback: ([args]) => jasprService.doctor(),
-      ),
-      context.commands.registerCommand(
-        id: cmdJasprClean,
-        title: 'Jaspr: Clean',
-        callback: ([args]) => jasprService.clean(),
-      ),
-      context.commands.registerCommand(
-        id: cmdJasprCreate,
-        title: 'Jaspr: New Project',
-        callback: ([args]) => jasprService.create(),
-      ),
-      context.commands.registerCommand(
-        id: cmdJasprServe,
-        title: 'Jaspr: Serve',
-        callback: ([args]) => runService.serve(),
-      ),
-      context.commands.registerCommand(
-        id: cmdJasprDebug,
-        title: 'Jaspr: Debug',
-        callback: ([args]) => runService.debug(),
-      ),
-      context.commands.registerCommand(
-        id: cmdJasprStop,
-        title: 'Jaspr: Stop',
-        callback: ([args]) => runService.stop(),
-      ),
-      context.commands.registerCommand(
-        id: cmdJasprTools,
-        title: 'Jaspr: Tools Menu',
-        callback: ([args]) => jasprService.showToolsMenu(args),
-      ),
-      context.commands.registerCommand(
-        id: cmdJasprCleanForContext,
-        title: 'Jaspr: Clean Here',
-        callback: ([args]) => jasprService.cleanForContext(args),
-      ),
-      context.commands.registerCommand(
-        id: cmdJasprDoctorForContext,
-        title: 'Jaspr: Doctor Here',
-        callback: ([args]) => jasprService.doctorForContext(args),
-      ),
-      context.commands.registerCommand(
-        id: cmdJasprCreateForContext,
-        title: 'Jaspr: New Project Here',
-        callback: ([args]) => jasprService.createForContext(args),
-      ),
-      context.commands.registerCommand(
-        id: cmdJasprEnsureImports,
-        title: 'Jaspr: Ensure Imports',
-        callback: ([args]) => importAssistService.ensureImportsForActiveDocument(),
-      ),
+      for (final MapEntry(key: id, value: action) in actions.entries)
+        context.commands.registerCommand(
+          id: id,
+          title: commandTitle(id),
+          callback: _guard(context, commandTitle(id), action),
+        ),
     ]);
+  }
+
+  /// Runs a command's [action], showing its failure, such as a workspace
+  /// without a project, instead of throwing it at Lumide.
+  _CommandAction _guard(
+    LumideContext context,
+    String title,
+    _CommandAction action,
+  ) {
+    return ([args]) async {
+      try {
+        await action(args);
+      } catch (e, st) {
+        logService.error('$title failed', e, st);
+        final message = switch (e) {
+          JasprProjectException() => '$e',
+          _ => '$title failed: $e',
+        };
+        try {
+          await context.window.showMessage(message, type: MessageType.error);
+        } catch (_) {
+          // Lumide is going away.
+        }
+      }
+    };
   }
 
   Future<void> _registerMenuActions(LumideContext context) async {
