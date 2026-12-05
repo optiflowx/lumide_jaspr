@@ -20,6 +20,7 @@ class RunHarness {
   late final FakeDaemonService daemonService = FakeDaemonService(
     sdkManager: sdkManager,
     logService: logService,
+    processHub: ProcessHub(host.shell),
   );
   late final RunService runService = RunService(
     context: host,

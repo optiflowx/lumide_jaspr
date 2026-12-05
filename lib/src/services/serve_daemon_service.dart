@@ -1,8 +1,9 @@
 import 'dart:async';
 import 'dart:convert';
-import 'dart:io';
 
+import 'package:lumide_jaspr/src/services/line_buffer.dart';
 import 'package:lumide_jaspr/src/services/log_service.dart';
+import 'package:lumide_jaspr/src/services/process_hub.dart';
 import 'package:lumide_jaspr/src/services/sdk_manager.dart';
 
 /// A parsed event from the Jaspr daemon JSON protocol.
@@ -69,20 +70,39 @@ JasprDaemonEvent? parseDaemonLine(String line) {
 typedef JasprDaemonEventHandler = Future<void> Function(JasprDaemonEvent event);
 
 /// Spawns and manages a `jaspr daemon` process.
+///
+/// The daemon runs through Lumide's shell, so the plugin's shell
+/// permissions apply. Stopping asks the daemon to shut down, which ends its
+/// server, build_runner and Chrome, and only then ends the whole process
+/// tree, so nothing is left holding the ports.
 class ServeDaemonService {
   ServeDaemonService({
     required this.sdkManager,
     required this.logService,
+    required this.processHub,
+    this.escalateAfter = const Duration(seconds: 2),
+    this.killTimeout = const Duration(seconds: 5),
   });
 
   final SdkManager sdkManager;
   final LogService logService;
+  final ProcessHub processHub;
 
-  Process? _process;
-  StreamSubscription<String>? _stdoutSub;
-  StreamSubscription<String>? _stderrSub;
-  bool _isRunning = false;
-  bool get isRunning => _isRunning;
+  /// How long an interrupted daemon gets before its children are
+  /// interrupted too.
+  final Duration escalateAfter;
+
+  /// How long an interrupted daemon gets before its whole process tree is
+  /// killed.
+  final Duration killTimeout;
+
+  /// The request that asks the daemon to stop its server, build and
+  /// browser, and exit.
+  static const String shutdownRequest =
+      '[{"method":"daemon.shutdown","id":"shutdown"}]\n';
+
+  HostProcess? _process;
+  bool get isRunning => _process != null;
 
   JasprDaemonEventHandler? onEvent;
   void Function(int? exitCode)? onExit;
@@ -92,7 +112,7 @@ class ServeDaemonService {
     List<String> args = const [],
     Map<String, String>? environment,
   }) async {
-    if (_isRunning) {
+    if (isRunning) {
       throw StateError('Jaspr daemon is already running');
     }
 
@@ -103,31 +123,31 @@ class ServeDaemonService {
       'Starting: ${cmd.first} ${processArgs.join(' ')} (cwd: $workingDirectory)',
     );
 
-    final process = await Process.start(
+    final process = await processHub.spawn(
       cmd.first,
       processArgs,
       workingDirectory: workingDirectory,
       environment: environment,
-      runInShell: false,
     );
-
     _process = process;
-    _isRunning = true;
 
-    _stdoutSub = process.stdout
-        .transform(utf8.decoder)
-        .transform(const LineSplitter())
-        .listen(_handleLine);
-    _stderrSub = process.stderr
-        .transform(utf8.decoder)
-        .transform(const LineSplitter())
-        .listen(_handleLine);
-
-    unawaited(process.exitCode.then((code) async {
-      _isRunning = false;
-      await _cancelSubs();
-      onExit?.call(code);
-    }));
+    final stdoutLines = LineBuffer();
+    final stderrLines = LineBuffer();
+    final output = Future.wait([
+      process.stdout.forEach(
+        (chunk) => stdoutLines.add(chunk).forEach(_handleLine),
+      ),
+      process.stderr.forEach(
+        (chunk) => stderrLines.add(chunk).forEach(_handleLine),
+      ),
+    ]);
+    unawaited(
+      process.exitCode.then((code) async {
+        await output;
+        [...stdoutLines.close(), ...stderrLines.close()].forEach(_handleLine);
+        _finish(process, code);
+      }),
+    );
   }
 
   Future<void> _handleLine(String line) async {
@@ -139,51 +159,84 @@ class ServeDaemonService {
     }
   }
 
-  /// Requests a graceful daemon shutdown.
+  /// Reports the end of [process], unless a newer daemon replaced it.
+  void _finish(HostProcess process, int? code) {
+    if (!identical(_process, process)) {
+      return;
+    }
+
+    _process = null;
+    onExit?.call(code);
+  }
+
+  /// Requests a graceful daemon shutdown, and ends the daemon's process tree
+  /// when it is still running after [timeout].
   Future<void> shutdown({Duration timeout = const Duration(seconds: 5)}) async {
     final process = _process;
     if (process == null) return;
 
-    try {
-      process.stdin.writeln('[{"method":"daemon.shutdown","id":"0"}]');
-      await process.stdin.flush();
-    } catch (e) {
-      logService.warn('Failed to write daemon.shutdown: $e');
+    final sent = await process.write(shutdownRequest);
+    if (!sent) {
+      logService.warn('Failed to write daemon.shutdown');
     }
 
-    try {
-      await process.exitCode.timeout(timeout);
-    } on TimeoutException {
-      process.kill(ProcessSignal.sigkill);
+    if (await _exitsWithin(process, timeout)) {
+      return;
     }
 
-    await _cleanup();
+    logService.warn('Jaspr daemon did not shut down; stopping its processes');
+    await _stopTree(process, escalateAfter, killTimeout);
   }
 
+  /// Ends the daemon's whole process tree without waiting for it to shut
+  /// down.
   Future<void> kill() async {
     final process = _process;
     if (process == null) return;
-    process.kill(ProcessSignal.sigkill);
-    await _cleanup();
+
+    await _stopTree(
+      process,
+      const Duration(milliseconds: 500),
+      const Duration(seconds: 1),
+    );
   }
 
-  Future<void> _cleanup() async {
-    _isRunning = false;
-    await _cancelSubs();
-    _process = null;
-  }
+  Future<void> _stopTree(
+    HostProcess process,
+    Duration escalateAfter,
+    Duration timeout,
+  ) async {
+    await process.stop(escalateAfter: escalateAfter, timeout: timeout);
 
-  Future<void> _cancelSubs() async {
-    await _stdoutSub?.cancel();
-    await _stderrSub?.cancel();
-    _stdoutSub = null;
-    _stderrSub = null;
-  }
-
-  Future<void> dispose() async {
-    if (_isRunning) {
-      await shutdown();
+    // Lumide may report the exit late, or not at all for a process it lost.
+    if (!await _exitsWithin(process, const Duration(milliseconds: 300))) {
+      _finish(process, null);
     }
-    await _cleanup();
+  }
+
+  Future<bool> _exitsWithin(HostProcess process, Duration duration) async {
+    try {
+      await process.exitCode.timeout(duration);
+      return true;
+    } on TimeoutException {
+      return false;
+    }
+  }
+
+  /// Stops the daemon within about four seconds: Lumide waits five for a
+  /// plugin to deactivate.
+  Future<void> dispose() async {
+    final process = _process;
+    if (process != null) {
+      await process.write(shutdownRequest);
+      if (!await _exitsWithin(process, const Duration(milliseconds: 1500))) {
+        await _stopTree(
+          process,
+          const Duration(milliseconds: 500),
+          const Duration(milliseconds: 1500),
+        );
+      }
+    }
+    processHub.dispose();
   }
 }

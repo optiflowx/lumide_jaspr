@@ -16,6 +16,10 @@ permissions:
       - dart
       - which
       - where
+      - pkill
+      - pgrep
+      - kill
+      - taskkill
 
 configuration:
   - key: jaspr.logEntryLimit

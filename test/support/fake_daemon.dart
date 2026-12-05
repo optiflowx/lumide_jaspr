@@ -2,7 +2,11 @@ import 'package:lumide_jaspr/lumide_jaspr.dart';
 
 /// A [ServeDaemonService] that starts no process.
 class FakeDaemonService extends ServeDaemonService {
-  FakeDaemonService({required super.sdkManager, required super.logService});
+  FakeDaemonService({
+    required super.sdkManager,
+    required super.logService,
+    required super.processHub,
+  });
 
   final starts = <String>[];
   final startArgs = <List<String>>[];
