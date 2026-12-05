@@ -22,38 +22,51 @@ class CliRun {
 
   /// The last lines the CLI printed, to explain a failure of `jaspr
   /// [command]`: its errors when it printed any, rather than the usage it
-  /// prints after them.
+  /// prints after them, without log prefixes, colors and empty lines.
   String failureOf(String command, {int lines = 4}) {
-    final printed = switch (errors.trim()) {
-      '' => output.trim(),
+    final printed = switch (meaningfulLines(errors)) {
+      [] => meaningfulLines(output),
       final errors => errors,
     };
     if (printed.isEmpty) {
       return 'jaspr $command exited with code $exitCode.';
     }
 
-    final all = printed.split('\n');
-    final start = switch (all.length > lines) {
-      true => all.length - lines,
+    final start = switch (printed.length > lines) {
+      true => printed.length - lines,
       false => 0,
     };
-    return all.sublist(start).join('\n');
+    return printed.sublist(start).join('\n');
   }
 
   /// The command pub suggests to make the packages resolve, such as `dart
   /// pub add jaspr_router:^0.10.0`, or null when it suggests none.
   String? get suggestedCommand {
-    final suggestion = RegExp(
-      r'^\W*\* Try .*?: ((?:dart|flutter) pub \S.*)$',
-      multiLine: true,
-    ).firstMatch(stripAnsi('$errors\n$output'));
-    return suggestion?.group(1)?.trim();
+    final suggestion = RegExp(r'^\* Try .*?: ((?:dart|flutter) pub \S.*)$');
+    for (final line in meaningfulLines('$errors\n$output')) {
+      if (suggestion.firstMatch(line) case final match?) {
+        return match.group(1);
+      }
+    }
+
+    return null;
   }
 }
 
 /// [text] without its ANSI escape codes, such as colors.
 String stripAnsi(String text) =>
     text.replaceAll(RegExp(r'\x1B\[[0-9;?]*[A-Za-z]'), '');
+
+/// The lines of [text] with something to say: without ANSI codes, the
+/// `[ERROR] ` and `[WARNING] ` prefixes the CLI logs with, and empty lines.
+List<String> meaningfulLines(String text) => [
+  for (final line in stripAnsi(text).split('\n'))
+    if (line.replaceFirst(_logPrefix, '').trim() case final meaningful
+        when meaningful.isNotEmpty)
+      meaningful,
+];
+
+final _logPrefix = RegExp(r'^\s*\[(?:ERROR|WARNING)\]\s?');
 
 /// Runs the `jaspr` CLI through Lumide's shell, writing its output to an
 /// output channel as it comes, so long commands such as `jaspr create`

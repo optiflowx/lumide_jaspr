@@ -51,6 +51,48 @@ void main() {
     });
   });
 
+  group('CliRun.failureOf', () {
+    test('shows jaspr\'s errors without their log prefixes', () {
+      const run = CliRun(
+        exitCode: 1,
+        errors:
+            '\x1B[31m[ERROR]\x1B[0m \n'
+            '[ERROR] You can try the following suggestion to make the '
+            'pubspec resolve:\n'
+            '[ERROR] * Try upgrading your constraint on jaspr_router: dart pub '
+            'add jaspr_router:^0.10.0-beta.2\n'
+            '[WARNING] \n'
+            '[ERROR] Failed to get dependencies\n',
+      );
+
+      expect(
+        run.failureOf('create'),
+        'You can try the following suggestion to make the pubspec resolve:\n'
+        '* Try upgrading your constraint on jaspr_router: dart pub add '
+        'jaspr_router:^0.10.0-beta.2\n'
+        'Failed to get dependencies',
+      );
+      expect(run.suggestedCommand, 'dart pub add jaspr_router:^0.10.0-beta.2');
+    });
+
+    test('keeps the last few lines', () {
+      final run = CliRun(
+        exitCode: 1,
+        errors: [for (var line = 1; line <= 6; line++) '[ERROR] $line'].join(
+          '\n',
+        ),
+      );
+
+      expect(run.failureOf('create'), '3\n4\n5\n6');
+    });
+
+    test('says the exit code when nothing meaningful was printed', () {
+      const run = CliRun(exitCode: 2, errors: '[ERROR] \n\n');
+
+      expect(run.failureOf('build'), 'jaspr build exited with code 2.');
+    });
+  });
+
   group('New Project', () {
     late FakeHost host;
     late JasprService service;
