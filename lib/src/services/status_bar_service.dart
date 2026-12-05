@@ -40,8 +40,8 @@ class StatusBarService {
       id: _statusItemId,
       text: _text,
       iconPath: iconPath,
-      alignment: 'left',
-      priority: 20,
+      alignment: 'right',
+      priority: 94,
       tooltip: _tooltip,
       command: cmdJasprTools,
     );
@@ -101,8 +101,8 @@ class StatusBarService {
       await context.statusBar.createItem(
         id: _stopItemId,
         text: 'Stop Jaspr',
-        alignment: 'left',
-        priority: 19,
+        alignment: 'right',
+        priority: 93,
         tooltip: 'Stop Jaspr',
         command: cmdJasprStop,
       );

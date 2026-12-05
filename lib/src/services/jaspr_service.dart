@@ -176,6 +176,7 @@ class JasprService {
       return _installCli();
     }
 
+    _cliVersion = version;
     await statusBarService.updateVersion(version);
     return true;
   }
@@ -223,6 +224,7 @@ class JasprService {
         return false;
       }
       await statusBarService.updateVersion(version);
+      _cliVersion = version;
       await context.window.showMessage('jaspr_cli $version installed.');
       return true;
     } catch (e) {
@@ -241,10 +243,13 @@ class JasprService {
   Future<void> _showCliStatus(JasprCliStatus status) async {
     switch (status) {
       case JasprCliFound(:final version):
+        _cliVersion = version;
         await statusBarService.updateVersion(version);
       case JasprCliMissing():
+        _cliVersion = null;
         await statusBarService.updateVersion('Not Found');
       case JasprCliFailed(:final message):
+        _cliVersion = null;
         await statusBarService.setCliFailed(message);
     }
   }
@@ -553,6 +558,9 @@ class JasprService {
     await create(defaultParent: folder);
   }
 
+  /// The CLI version from the latest check, shown beside Update CLI.
+  String? _cliVersion;
+
   static const _divider = QuickPickItem(label: '', isSeparator: true);
 
   /// The Jaspr tools as one quick pick, opened from the status bar where
@@ -560,7 +568,10 @@ class JasprService {
   Future<void> showToolsMenu([Map<String, dynamic>? args]) async {
     final position = positionOf(args);
     final selected = await context.window.showQuickPick(
-      toolsMenuItems(isRunning: isRunning?.call() ?? false),
+      toolsMenuItems(
+        isRunning: isRunning?.call() ?? false,
+        cliVersion: _cliVersion,
+      ),
       placeholder: 'Jaspr Tools',
       position: position,
     );
@@ -579,7 +590,10 @@ class JasprService {
   }
 
   /// The items of [showToolsMenu], in groups between dividers.
-  static List<QuickPickItem> toolsMenuItems({required bool isRunning}) {
+  static List<QuickPickItem> toolsMenuItems({
+    required bool isRunning,
+    String? cliVersion,
+  }) {
     final groups = [
       if (isRunning)
         [
@@ -595,7 +609,7 @@ class JasprService {
       ],
       [
         _menuItem(cmdJasprDoctor, iconStethoscope),
-        _menuItem(cmdJasprUpdate, iconUpgrade),
+        _menuItem(cmdJasprUpdate, iconUpgrade, detail: cliVersion),
       ],
     ];
 
@@ -607,12 +621,16 @@ class JasprService {
     ];
   }
 
-  static QuickPickItem _menuItem(String command, String icon) =>
-      QuickPickItem(
-        label: shortCommandTitle(command),
-        payload: command,
-        icon: icon,
-      );
+  static QuickPickItem _menuItem(
+    String command,
+    String icon, {
+    String? detail,
+  }) => QuickPickItem(
+    label: shortCommandTitle(command),
+    payload: command,
+    icon: icon,
+    detail: detail,
+  );
 
   Future<void> create({String? defaultParent}) async {
     if (!await ensureCliReady()) return;

@@ -594,6 +594,8 @@ class FakeStatusBar implements LumideStatusBar {
   final items = <String, String?>{};
   final iconPaths = <String, String?>{};
   final hidden = <String>{};
+  final alignments = <String, String>{};
+  final priorities = <String, int>{};
 
   @override
   Future<void> createItem({
@@ -609,6 +611,8 @@ class FakeStatusBar implements LumideStatusBar {
   }) async {
     items[id] = text;
     iconPaths[id] = iconPath;
+    alignments[id] = alignment;
+    priorities[id] = priority;
     hidden.remove(id);
   }
 

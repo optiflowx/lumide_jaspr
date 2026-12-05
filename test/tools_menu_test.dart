@@ -1,3 +1,4 @@
+import 'package:lumide_api/lumide_api.dart';
 import 'package:lumide_jaspr/lumide_jaspr.dart';
 import 'package:lumide_jaspr/src/constants.dart';
 import 'package:test/test.dart';
@@ -47,6 +48,38 @@ void main() {
         'Doctor',
         'Update CLI',
       ]);
+    });
+
+    test('shows the CLI version beside Update CLI once it is known', () async {
+      await service.checkSdk();
+      await service.showToolsMenu();
+
+      final details = {
+        for (final item in host.window.pickedFrom.single)
+          if (!item.isSeparator) item.label: item.detail,
+      };
+      expect(details['Update CLI'], '0.23.5');
+      expect(
+        details.entries.where((entry) => entry.value != null).length,
+        1,
+      );
+    });
+
+    test('shows no version when the CLI is missing', () async {
+      await service.checkSdk();
+      host.shell.answers['/fake/bin/jaspr --version'] = const ProcessResult(
+        exitCode: 127,
+        stdout: '',
+        stderr: '',
+      );
+      service.sdkManager.clearCache();
+      await service.checkSdk();
+      await service.showToolsMenu();
+
+      final update = host.window.pickedFrom.single.firstWhere(
+        (item) => item.label == 'Update CLI',
+      );
+      expect(update.detail, isNull);
     });
 
     test('offers Stop and Open in Browser while Jaspr runs', () async {
